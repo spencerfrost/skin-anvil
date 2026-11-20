@@ -1,101 +1,153 @@
 import { ThreeCanvas } from "@remotion/three";
-import React from "react";
+import React, { useMemo } from "react";
 import { AbsoluteFill, Img, staticFile } from "remotion";
-import { CAMERA, Lights, PlayerModel } from "./components/Skin3D";
-import { Page } from "./components/McUI";
-import { SKIN_PIXELS } from "./skins/originals";
+import { CAMERA, Lights, PartPose, PlayerModel } from "./components/Skin3D";
+import { Part } from "./skins/layout";
+import { Pixels, SIZE, toImageData } from "./skins/pixels";
 import { MERGED } from "./story";
-import { color, font } from "./theme";
+import { font } from "./theme";
 
 /**
- * The link-preview card (og:image), 1200x630. The merged skin stands in
- * front of the four skins it was forged from, beside the logo and pitch.
- * Render: npx remotion still src/index.ts OgCard ../client/public/og-image.png
+ * The link-preview card (og:image), 1200x630. The merged skin hangs in an
+ * exploded "being forged" pose over a field of its own texture, beside the
+ * logo and the pitch.
+ * Render: npx remotion still src/index.ts OgCard out/og.png, then convert to ../client/public/og-image.jpg
  */
 export const OG = { width: 1200, height: 630 } as const;
 
-const SCENE_W = 600;
+/**
+ * Minecraft's text colours: each draws a hard shadow one GUI pixel down-right
+ * in the same colour at quarter brightness.
+ */
+const mc = {
+  white: "#fcfcfc",
+  whiteShadow: "#3f3f3f",
+  gray: "#d0d0d0",
+  grayShadow: "#343434",
+  /** The title screen's splash text. */
+  yellow: "#ffff55",
+  yellowShadow: "#3f3f15",
+};
+const hard = (px: number, c: string) => `${px}px ${px}px 0 ${c}`;
 
-/** Sources behind the hero: [skin, x, z, yaw], back row first so depth sorts naturally. */
-const CREW: [number, number, number, number][] = [
-  [0, -34, -60, 0.5],
-  [2, 34, -60, -0.5],
-  [1, -20, -30, 0.35],
-  [3, 20, -30, -0.35],
-];
+const ink = {
+  iron: "#2f2a2b",
+  ember: "#ff8a2a",
+  hot: "#ffd36b",
+};
 
-export const OgCard: React.FC = () => (
-  <AbsoluteFill style={{ overflow: "hidden", background: "#000" }}>
-    <Page dim={0.35} zoom={1.15} />
-    {/* Darken toward the right so the text sits on calm ground. */}
-    <AbsoluteFill style={{ background: "linear-gradient(90deg, rgba(0,0,0,0) 30%, rgba(0,0,0,0.55) 75%)" }} />
-    {/* Forge glow behind the hero. */}
-    <div
-      style={{
-        position: "absolute",
-        left: SCENE_W / 2 - 260,
-        top: 60,
-        width: 520,
-        height: 620,
-        background: "radial-gradient(ellipse at 50% 70%, rgba(255,170,60,0.55), rgba(255,120,30,0.18) 45%, rgba(0,0,0,0) 70%)",
-      }}
-    />
-    <div style={{ position: "absolute", left: 0, top: 0, width: SCENE_W, height: OG.height }}>
-      <ThreeCanvas width={SCENE_W} height={OG.height} flat camera={CAMERA}>
-        <Lights />
-        <group position={[0, -2, 0]}>
-          {CREW.map(([skin, x, z, yaw]) => (
-            <group key={skin} position={[x, 0, z]} rotation={[0.08, yaw, 0]}>
-              <PlayerModel pixels={SKIN_PIXELS[skin]} walk={0.9} swing={0.25} />
-            </group>
-          ))}
-          <group position={[0, -3, 12]} rotation={[0.1, -0.35, 0]} scale={1.05}>
-            <PlayerModel pixels={MERGED} walk={0.7} swing={0.5} headYaw={0.25} />
+/** Exploded view: each limb pulled a little off the body, overlays riding along. */
+const EXPLODE: Partial<Record<Part, PartPose>> = (() => {
+  const o: Record<string, [number, number, number]> = {
+    Head: [0, 2.6, 0],
+    Hat: [0, 2.6, 0],
+    "Right Arm": [-2.4, 0.6, 0],
+    "Right Sleeve": [-2.4, 0.6, 0],
+    "Left Arm": [2.4, 0.6, 0],
+    "Left Sleeve": [2.4, 0.6, 0],
+    "Right Leg": [-0.7, -2.4, 0],
+    "Right Pant": [-0.7, -2.4, 0],
+    "Left Leg": [0.7, -2.4, 0],
+    "Left Pant": [0.7, -2.4, 0],
+  };
+  return Object.fromEntries(Object.entries(o).map(([k, offset]) => [k, { offset }]));
+})();
+
+const dataUrl = (p: Pixels) => {
+  const c = document.createElement("canvas");
+  c.width = SIZE;
+  c.height = SIZE;
+  c.getContext("2d")!.putImageData(toImageData(p), 0, 0);
+  return c.toDataURL();
+};
+
+const SCENE = { x: 30, w: 520 };
+
+export const OgCard: React.FC = () => {
+  const texture = useMemo(() => dataUrl(MERGED), []);
+
+  return (
+    <AbsoluteFill style={{ background: ink.iron, overflow: "hidden" }}>
+      {/* The merged skin's own texture as a pixel field, faded into the iron. */}
+      <AbsoluteFill
+        style={{
+          backgroundImage: `url(${texture})`,
+          backgroundSize: `${SIZE * 14}px ${SIZE * 14}px`,
+          backgroundPosition: "-120px -160px",
+          imageRendering: "pixelated",
+          opacity: 0.13,
+          filter: "saturate(0.5)",
+        }}
+      />
+      <AbsoluteFill
+        style={{
+          background: `radial-gradient(circle at 24% 60%, rgba(47,42,43,0) 0%, rgba(47,42,43,0.55) 40%, ${ink.iron} 72%)`,
+        }}
+      />
+      {/* Heat rising from below the hero. */}
+      <div
+        style={{
+          position: "absolute",
+          left: SCENE.x + SCENE.w / 2 - 300,
+          top: 250,
+          width: 600,
+          height: 520,
+          background: `radial-gradient(ellipse at 50% 75%, rgba(255,138,42,0.7), rgba(255,138,42,0.2) 42%, rgba(255,138,42,0) 68%)`,
+        }}
+      />
+      <div style={{ position: "absolute", left: SCENE.x, top: 0, width: SCENE.w, height: OG.height }}>
+        <ThreeCanvas width={SCENE.w} height={OG.height} flat camera={CAMERA}>
+          <Lights />
+          <directionalLight position={[-30, -40, 30]} intensity={1.6} color={ink.ember} />
+          <group position={[0, -0.5, 0]} rotation={[0.16, -0.62, 0]} scale={1.08}>
+            <PlayerModel pixels={MERGED} walk={0.55} swing={0.35} headYaw={0.22} poses={EXPLODE} armSwing={1.2} />
           </group>
-        </group>
-      </ThreeCanvas>
-    </div>
-    <div
-      style={{
-        position: "absolute",
-        left: SCENE_W - 20,
-        right: 40,
-        top: 0,
-        bottom: 0,
-        display: "flex",
-        flexDirection: "column",
-        alignItems: "center",
-        justifyContent: "center",
-        gap: 26,
-      }}
-    >
-      <Img src={staticFile("skin-anvil.png")} style={{ width: 560, filter: "drop-shadow(0 10px 18px rgba(0,0,0,0.6))" }} />
+        </ThreeCanvas>
+      </div>
+
       <div
         style={{
+          position: "absolute",
+          left: 590,
+          right: 64,
+          top: 0,
+          bottom: 0,
+          display: "flex",
+          flexDirection: "column",
+          justifyContent: "center",
           fontFamily: font.minecraft,
-          fontSize: 40,
-          lineHeight: 1.35,
-          textAlign: "center",
-          color: color.textWhite,
-          textShadow: `3px 3px ${color.textShadow}`,
         }}
       >
-        Mix 4 skins into 1.
-        <br />
-        Paint it in 3D.
+        <div style={{ position: "relative", width: 530, marginLeft: -10 }}>
+          <Img src={staticFile("skin-anvil.png")} style={{ width: 530, filter: "drop-shadow(0 8px 14px rgba(0,0,0,0.5))" }} />
+          {/* Splash text, tilted off the logo's corner like the title screen's. */}
+          <div
+            style={{
+              position: "absolute",
+              right: -66,
+              bottom: 26,
+              transform: "rotate(-18deg) scale(1.04)",
+              transformOrigin: "center",
+              fontSize: 26,
+              whiteSpace: "nowrap",
+              color: mc.yellow,
+              textShadow: hard(3, mc.yellowShadow),
+            }}
+          >
+            Free in your browser!
+          </div>
+        </div>
+        <div style={{ marginTop: 30, fontSize: 64, lineHeight: 1.15, color: mc.white, textShadow: hard(6, mc.whiteShadow) }}>
+          Mix and match
+          <br />
+          Minecraft skins.
+        </div>
+        <div style={{ marginTop: 22, fontSize: 24, lineHeight: 1.5, color: mc.gray, textShadow: hard(3, mc.grayShadow), maxWidth: 520 }}>
+          Pick each body part, paint right on the 3D model, then download your skin.
+        </div>
       </div>
-      <div
-        style={{
-          fontFamily: font.minecraft,
-          fontSize: 30,
-          color: color.textWhiteHover,
-          textShadow: `3px 3px ${color.textShadow}`,
-          background: "rgba(0,0,0,0.45)",
-          padding: "8px 18px",
-        }}
-      >
-        skinanvil.mrspinn.ca
-      </div>
-    </div>
-  </AbsoluteFill>
-);
+      {/* A hot seam along the bottom edge, like metal fresh off the anvil. */}
+      <div style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: 6, background: `linear-gradient(90deg, ${ink.ember}, ${ink.hot} 50%, ${ink.ember})` }} />
+    </AbsoluteFill>
+  );
+};
