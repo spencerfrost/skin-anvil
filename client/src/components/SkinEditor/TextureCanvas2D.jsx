@@ -118,38 +118,41 @@ const TextureCanvas2D = ({ editor }) => {
   }, []);
 
   return (
-    <div className="relative mx-auto aspect-square w-full max-w-[512px] select-none">
-      {/* Checkerboard behind the texture to make transparency readable */}
-      <div
-        className="absolute inset-0"
-        style={{
-          backgroundImage:
-            'repeating-conic-gradient(#9a9a9a 0% 25%, #6e6e6e 0% 50%)',
-          backgroundSize: '25% 25%',
-        }}
-      />
-      <canvas
-        ref={baseCanvasRef}
-        width={TEXTURE_SIZE}
-        height={TEXTURE_SIZE}
-        className="absolute inset-0 h-full w-full"
-        style={{ imageRendering: 'pixelated' }}
-        data-testid="texture-canvas-base"
-      />
-      <canvas
-        ref={overlayCanvasRef}
-        width={OVERLAY_SIZE}
-        height={OVERLAY_SIZE}
-        className="absolute inset-0 h-full w-full cursor-crosshair"
-        style={{ touchAction: 'none' }}
-        data-testid="texture-canvas-overlay"
-        onPointerDown={handlePointerDown}
-        onPointerMove={handlePointerMove}
-        onPointerUp={endStroke}
-        onPointerCancel={endStroke}
-        onLostPointerCapture={endStroke}
-        onPointerLeave={() => editorRef.current.setHover(null)}
-      />
+    // A size container, so the square fits both the width and the height
+    <div className="flex h-full w-full items-center justify-center [container-type:size]">
+      <div className="relative aspect-square w-[min(100cqw,100cqh,512px)] select-none">
+        {/* Checkerboard behind the texture to make transparency readable */}
+        <div
+          className="absolute inset-0"
+          style={{
+            backgroundImage:
+              'repeating-conic-gradient(#9a9a9a 0% 25%, #6e6e6e 0% 50%)',
+            backgroundSize: '25% 25%',
+          }}
+        />
+        <canvas
+          ref={baseCanvasRef}
+          width={TEXTURE_SIZE}
+          height={TEXTURE_SIZE}
+          className="absolute inset-0 h-full w-full"
+          style={{ imageRendering: 'pixelated' }}
+          data-testid="texture-canvas-base"
+        />
+        <canvas
+          ref={overlayCanvasRef}
+          width={OVERLAY_SIZE}
+          height={OVERLAY_SIZE}
+          className="absolute inset-0 h-full w-full cursor-crosshair"
+          style={{ touchAction: 'none' }}
+          data-testid="texture-canvas-overlay"
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={endStroke}
+          onPointerCancel={endStroke}
+          onLostPointerCapture={endStroke}
+          onPointerLeave={() => editorRef.current.setHover(null)}
+        />
+      </div>
     </div>
   );
 };

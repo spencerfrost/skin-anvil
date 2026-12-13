@@ -8,14 +8,22 @@ import {
   TOOLS,
   useSkinEditor,
 } from '../../hooks/useSkinEditor';
+import { cn } from '../../lib/utils';
 import { Button } from '../ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '../ui/card';
+import { SELECTED } from './controls';
 import EditorPanel from './EditorPanel';
 import EditorToolbar from './EditorToolbar';
 import PaintViewport3D from './PaintViewport3D';
 import TextureCanvas2D from './TextureCanvas2D';
 
 const DISCARD_MESSAGE = 'Discard your painted changes?';
+
+const VIEWS = { MODEL: '3d', TEXTURE: '2d' };
+const VIEW_BUTTONS = [
+  { view: VIEWS.MODEL, label: '3D Model' },
+  { view: VIEWS.TEXTURE, label: '2D Texture' },
+];
 
 const TOOL_KEYS = {
   b: TOOLS.PENCIL,
@@ -72,6 +80,7 @@ const SkinEditorModal = ({
 }) => {
   const editor = useSkinEditor();
   const [status, setStatus] = useState('loading'); // loading | ready | error
+  const [phoneView, setPhoneView] = useState(VIEWS.MODEL);
   const containerRef = useRef(null);
   const previousFocusRef = useRef(null);
   const editorRef = useRef(editor);
@@ -234,15 +243,52 @@ const SkinEditorModal = ({
                 </p>
               )}
               {status === 'ready' && (
-                <div className="flex h-full min-h-0 flex-col gap-2 overflow-auto lg:grid lg:grid-cols-[224px_minmax(0,1fr)_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)] lg:overflow-visible">
-                  <div className="max-h-[35vh] shrink-0 overflow-y-auto lg:max-h-none">
+                <div className="flex h-full flex-col-reverse gap-2 sm:flex-row">
+                  <div className="mc-scroll min-h-0 flex-1 overflow-y-auto sm:w-56 sm:flex-none">
                     <EditorPanel editor={editor} />
                   </div>
-                  <div className="h-[300px] shrink-0 lg:h-auto lg:min-h-0">
-                    <PaintViewport3D editor={editor} />
-                  </div>
-                  <div className="flex shrink-0 items-center justify-center lg:min-h-0 lg:overflow-auto">
-                    <TextureCanvas2D editor={editor} />
+                  <div className="flex min-h-0 min-w-0 flex-[1.2] flex-col gap-2 sm:flex-1">
+                    {/* Phones only have room for one view at a time */}
+                    <div
+                      className="flex shrink-0 gap-2 p-0.5 sm:hidden"
+                      role="group"
+                      aria-label="View"
+                    >
+                      {VIEW_BUTTONS.map(({ view, label }) => (
+                        <Button
+                          key={view}
+                          aria-pressed={phoneView === view}
+                          className={cn(
+                            'h-8 w-auto flex-1 text-sm',
+                            phoneView === view && SELECTED
+                          )}
+                          onClick={() => setPhoneView(view)}
+                        >
+                          {label}
+                        </Button>
+                      ))}
+                    </div>
+                    <div className="editor-views min-h-0 flex-1">
+                      <div className="editor-views-layout">
+                        {/* Hidden, not unmounted, to keep the 3D camera */}
+                        <div
+                          className={cn(
+                            'min-h-0 min-w-0 flex-1 sm:block',
+                            phoneView !== VIEWS.MODEL && 'hidden'
+                          )}
+                        >
+                          <PaintViewport3D editor={editor} />
+                        </div>
+                        <div
+                          className={cn(
+                            'min-h-0 min-w-0 flex-1 sm:block',
+                            phoneView !== VIEWS.TEXTURE && 'hidden'
+                          )}
+                        >
+                          <TextureCanvas2D editor={editor} />
+                        </div>
+                      </div>
+                    </div>
                   </div>
                 </div>
               )}

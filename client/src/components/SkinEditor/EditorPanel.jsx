@@ -153,7 +153,7 @@ const EditorPanel = ({ editor }) => {
       className="flex flex-col gap-3 p-1 font-minecraft"
       data-testid="editor-panel"
     >
-      <div className="grid grid-cols-5 gap-1" role="group" aria-label="Tools">
+      <div className="flex flex-wrap gap-1" role="group" aria-label="Tools">
         {TOOL_BUTTONS.map(({ tool: value, label, shortcut, Icon }) => (
           <Tooltip key={value} label={label} shortcut={shortcut}>
             <Button

@@ -77,6 +77,25 @@
     );
   }
 
+  .mc-scroll {
+    scrollbar-color: #c6c6c6 #3f3f3f;
+    scrollbar-width: thin;
+  }
+
+  /* The editor's 3D and 2D views sit side by side when their area is wider
+     than tall, and stack otherwise, whatever the window size. */
+  .editor-views {
+    container: editor-views / size;
+  }
+  .editor-views-layout {
+    @apply flex h-full flex-col gap-2;
+  }
+  @container editor-views (min-aspect-ratio: 1/1) {
+    .editor-views-layout {
+      @apply flex-row;
+    }
+  }
+
   .mc-checkbox {
     @apply h-6 w-6 shrink-0 cursor-pointer appearance-none border-2 border-black bg-neutral-800;
   }

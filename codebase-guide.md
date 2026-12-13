@@ -115,6 +115,10 @@ network calls or server files exist.
     Ctrl+Y, single-key tool shortcuts (B/E/G/S/T/A/I, M, L, [ and ]), and focus
     management (tab trap; mouse clicks hand focus back to the dialog so Space
     keeps orbiting the model)
+    - Layout: from `sm` up the tool panel is a fixed-width sidebar, and the 3D
+      and 2D views sit side by side or stacked depending on the shape of their
+      area (the `.editor-views` container query in `styles/index.css`). Phones
+      show one view at a time, switched by buttons, with the tools below
   - `PaintViewport3D.jsx`: editor-owned skinview3d viewer (static pose).
     Binds a live `THREE.CanvasTexture` of a display canvas (document + hover
     preview, drawn by the editor's `renderTo`) over the viewer's own texture.
