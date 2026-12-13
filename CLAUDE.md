@@ -49,13 +49,16 @@ Deployment is via `./deploy.sh` (local/self-hosted: git pull, install, lint, tes
 
 ### Key files
 - `client/src/pages/SkinAnvil/index.jsx` — main page orchestration
-- `client/src/hooks/useSkinManagement.js` — owns `skins`, `selectedParts`, and `armModel` (the user's classic/slim choice; `null` lets the source skins decide), and loads the example mix
-- `client/src/hooks/useMergedSkinTexture.js` — client-side merge: merges the selected parts of the source skins into a 64x64 skin, returns `{ mergedSkinUrl, model, error }` (a PNG data URL and the arm width it was built for)
+- `client/src/hooks/useProject.js` — owns the user's work (the project) with its undo history, shared by the page and the editor; loads the saved session and autosaves
+- `client/src/lib/project.js` — the project's shape (`skins`, `selectedParts`, `armModel`, `paint`) and every change to it, as pure functions that return the same object if nothing changed
+- `client/src/lib/history.js` — undo/redo over whole projects, capped at 100 steps
+- `client/src/lib/imageCache.js` — decoded pixels by image URL, so merging is synchronous
+- `client/src/lib/mergeProject.js` — client-side merge: project in, `{ url, pixels, model }` out (a PNG data URL, the same as pixels, and the arm width it was built for)
 - `client/src/lib/skinPixels.js` — reads skin images as 64x64 pixels (converts 64x32, scales down HD, rejects other sizes), picks the arm model, and merges parts, resizing arms between classic and slim
 - `client/src/constants/exampleSkins.js` — skins and part choices behind "Try an Example" (shown only while no skins are loaded)
 - `client/src/constants/skinParts.js` — canonical part names (`skinParts`), selector hit zones (`skinCoords`), preview draw map (`skinRegions`), and `skinTextureRegions` — the single source of truth for merge compositing rectangles
-- `client/src/hooks/useSkinEditor.js` — paint-editor engine: offscreen 64x64 document canvas (source of truth while editing), tools, layer mask, undo/redo history, `version` counter
-- `client/src/components/SkinEditor/` — `SkinEditorModal` (overlay dialog, save/cancel, shortcuts), `PaintViewport3D` (editor-owned skinview3d viewer + three `Raycaster` painting; left-drag paints, right-drag/Space orbits), `TextureCanvas2D` (pixel-grid view), `EditorToolbar` (layer/mirror/history/save), `EditorPanel` (tools and brush options), `AdjustPanel` (whole-part color and shading)
+- `client/src/hooks/useSkinEditor.js` — paint-editor engine: tools, layer mask, `version` counter, and an offscreen 64x64 document canvas that is only a working copy for the current stroke; each stroke is committed to the project
+- `client/src/components/SkinEditor/` — `SkinEditorModal` (overlay dialog, shortcuts), `PaintViewport3D` (editor-owned skinview3d viewer + three `Raycaster` painting; left-drag paints, right-drag/Space orbits), `TextureCanvas2D` (pixel-grid view), `EditorToolbar` (layer/mirror/history/done), `EditorPanel` (tools and brush options), `AdjustPanel` (whole-part color and shading)
 - `client/src/constants/skinFaces.js` — classic/slim map of the 72 texture faces; used for stroke clipping, mirroring, and model detection
 - `client/src/lib/brushTextures.js` + `client/src/lib/colorShades.js` — procedural brush textures and hue-shifted shade math
 - `client/src/lib/adjustments.js` + `client/src/lib/stamps.js` — whole-part color matching/shading, and stamp patterns
@@ -66,13 +69,13 @@ Deployment is via `./deploy.sh` (local/self-hosted: git pull, install, lint, tes
 - `server/src/config/config.js` — env-sensitive port, domain, CORS
 
 ### Runtime flow
-1. User uploads or fetches (by username/UUID) skins → normalized to 64x64 and stored as base64 data URLs in `skins[index]`. A new skin only fills parts that have no skin yet. With nothing loaded, "Try an Example" loads four skins already mixed.
+1. User uploads or fetches (by username/UUID) skins → normalized to 64x64 and stored as base64 data URLs in the project's `skins[index]`. A new skin only fills parts that have no skin yet. With nothing loaded, "Try an Example" loads four skins already mixed.
 2. User clicks parts in `PartSelector` → `selectedParts[part] = skinIndex`.
-3. `useMergedSkinTexture` immediately merges the skin (copying each part's `skinTextureRegions` rectangle from its source skin, and resizing arms that don't match the chosen model) and produces a PNG data URL.
+3. `mergeProject` immediately merges the skin (copying each part's `skinTextureRegions` rectangle from its source skin, and resizing arms that don't match the chosen model) and produces a PNG data URL.
 4. `MergedSkinViewer` renders that data URL live in 2D and 3D — no button press, no network call.
 5. Download hands the same data URL to the browser via an `<a download>` link.
-6. Optional: "Paint / Edit" on the 3D preview card opens the editor modal. Saving stores the paint per source skin and part (`usePaintEdits`), and the merge applies it, so swapping parts hides paint rather than losing it. Replacing or deleting a painted skin removes its paint behind a `window.confirm`.
-7. Skins, part selection, arm model, paint, and unsaved editor drafts autosave to localStorage (`client/src/lib/sessionStore.js`) and are restored on load.
+6. Optional: "Paint / Edit" on the 3D preview card opens the editor modal. Each stroke is stored in the project per source skin and part as one undo step, and the merge applies it, so swapping parts hides paint rather than losing it. Replacing or deleting a painted skin removes its paint; undo brings both back.
+7. Skins, part selection, arm model, and paint autosave to localStorage (`client/src/lib/sessionStore.js`) and are restored on load.
 
 ### API
 - `GET /api/fetch-skin/:name` — proxies external skin lookup; strict regex + length validation on `name`; UUIDs may have dashes
@@ -84,6 +87,9 @@ Deployment is via `./deploy.sh` (local/self-hosted: git pull, install, lint, tes
 - Part names must match exactly across `skinParts`, `skinCoords`, `skinRegions`, and `skinTextureRegions` (all in `client/src/constants/skinParts.js`). Changing selectable parts means updating all of these together.
 - Merged output is always a 64x64 canvas with a transparent background, matching the standard Minecraft skin layout.
 - A merged skin has one arm model: the user's choice, or slim only if every arm and sleeve comes from a slim skin. Arms are resized during the merge; source skins and saved paint are never changed by switching. Saved paint records the model it was painted on.
+- An image must be decoded into `imageCache` before its URL enters the project; `useProject` does both in one step. Images that neither the project nor its history uses are dropped.
+- A stroke commits only the parts it touched, or resized arms would lose the detail of their saved paint.
+- Nothing is autosaved until the saved session has finished loading, or a slow start would overwrite it.
 - `SkinViewer3D` keeps one viewer and swaps its skin. Recreating it resets the user's camera.
 - Skins must be stored as same-origin data URLs (upload via FileReader, fetch via blob→base64). Storing remote URLs directly in `skins` would taint the canvas and make `toDataURL()` throw.
 - Do not reintroduce server round-trips for merging, editing, or preview.

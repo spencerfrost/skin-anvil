@@ -1,10 +1,10 @@
 import { MODELS } from '../constants/skinFaces';
 import { skinParts } from '../constants/skinParts';
 
-// Persists work in localStorage so a refresh loses nothing. Two records:
-// - session: the chosen skins, part selection, arm model, and saved paint
-// - draft: unsaved strokes from an open editor, tied to the merge they're on
+// Persists work in localStorage so a refresh loses nothing: the chosen skins,
+// part selection, arm model, and paint.
 const SESSION_KEY = 'skin-anvil:session:v1';
+// Left by older versions, which kept unsaved strokes apart from the session
 const DRAFT_KEY = 'skin-anvil:draft:v1';
 
 const isObject = (value) =>
@@ -110,5 +110,4 @@ export const loadDraft = () => {
     ? draft
     : null;
 };
-export const saveDraft = (draft) => write(DRAFT_KEY, draft);
 export const clearDraft = () => remove(DRAFT_KEY);

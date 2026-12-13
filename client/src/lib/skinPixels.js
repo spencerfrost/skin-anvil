@@ -18,6 +18,21 @@ const copyTexel = (from, fromX, fromY, to, toX, toY) => {
   to.set(from.subarray(start, start + 4), (toY * SIZE + toX) * 4);
 };
 
+// Parts that differ between two 64x64 skins. Canvases round semi-transparent
+// pixels slightly, so compare pixels that were both read back from one.
+export const diffParts = (a, b) =>
+  Object.entries(skinTextureRegions)
+    .filter(([, { left, top, width, height }]) => {
+      for (let y = top; y < top + height; y++) {
+        const start = (y * SIZE + left) * 4;
+        for (let i = start; i < start + width * 4; i++) {
+          if (a[i] !== b[i]) return true;
+        }
+      }
+      return false;
+    })
+    .map(([part]) => part);
+
 const regionTexels = (part) => texelsOfFaces([skinTextureRegions[part]]);
 
 // How many times larger than the standard layout a skin is (HD skins are 2x or

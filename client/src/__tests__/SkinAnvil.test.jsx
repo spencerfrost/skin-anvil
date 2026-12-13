@@ -1,15 +1,16 @@
 // SkinAnvil.test.jsx
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { exampleSkins } from '../constants/exampleSkins';
 import { skinParts } from '../constants/skinParts';
 import SkinAnvil from '../pages/SkinAnvil';
-import { useMergedSkinTexture } from '../hooks/useMergedSkinTexture';
-import { loadDraft, saveDraft } from '../lib/sessionStore';
+import { mergeProject } from '../lib/mergeProject';
 
 // Mock child components
 vi.mock('../components/SkinUploader', () => ({
-  default: ({ index, onUpload }) => (
+  default: ({ index, onUpload, onDelete }) => (
     <div data-testid={`skin-uploader-${index}`}>
+      {index === 0 && <input aria-label="Search" />}
+      <button onClick={() => onDelete(index)}>Delete Skin {index}</button>
       <button onClick={() => onUpload(index, `data:mock-skin-${index}`)}>
         Upload Skin
       </button>
@@ -37,41 +38,58 @@ vi.mock('../components/SkinViewer3D', () => ({
   ),
 }));
 
-// Mock the editor modal (pulls in skinview3d/three); expose save/cancel hooks
+// Mock the editor modal (pulls in skinview3d/three)
 vi.mock('../components/SkinEditor/SkinEditorModal', () => ({
-  default: ({ skinUrl, draftUrl, onSave, onCancel }) => (
-    <div
-      data-testid="skin-editor-modal"
-      data-skinurl={skinUrl}
-      data-drafturl={draftUrl}
-    >
+  default: ({ skin, onCommit, canUndo, onUndo, onClose }) => (
+    <div data-testid="skin-editor-modal" data-skinurl={skin.url}>
       <button
-        data-testid="editor-save"
-        onClick={() => onSave('data:image/png;base64,edited-skin', ['Head'])}
+        onClick={() =>
+          onCommit({
+            url: 'data:image/png;base64,edited-skin',
+            pixels: [],
+            parts: ['Head'],
+            changedParts: ['Head'],
+          })
+        }
       >
-        Save Changes
+        Stroke
       </button>
-      <button data-testid="editor-cancel" onClick={onCancel}>
-        Cancel
+      <button disabled={!canUndo} onClick={onUndo}>
+        Undo Stroke
       </button>
+      <button onClick={onClose}>Done</button>
     </div>
   ),
 }));
 
-// Mock the live merge hook so we can control its output
-vi.mock('../hooks/useMergedSkinTexture', () => ({
-  useMergedSkinTexture: vi.fn(),
-}));
+// Mock the merge so we can control its output, and image decoding (jsdom
+// loads no images)
+vi.mock('../lib/mergeProject', () => ({ mergeProject: vi.fn() }));
+vi.mock('../lib/loadImage', () => ({ loadImage: async () => ({}) }));
+vi.mock('../lib/skinPixels', () => ({ readSkinPixels: () => [] }));
+
+// Clicks, then waits for any image decoding it started
+const click = (element) =>
+  act(async () => {
+    fireEvent.click(element);
+  });
+const renderPage = async () => {
+  let result;
+  await act(async () => {
+    result = render(<SkinAnvil />);
+  });
+  return result;
+};
 
 describe('SkinAnvil', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     localStorage.clear();
-    useMergedSkinTexture.mockReturnValue({ mergedSkinUrl: null, error: null });
+    mergeProject.mockReturnValue({ url: null });
   });
 
-  test('renders the component with initial state', () => {
-    render(<SkinAnvil />);
+  test('renders the component with initial state', async () => {
+    await renderPage();
 
     expect(screen.getByTestId('skin-anvil')).toBeInTheDocument();
     expect(screen.getByRole('img')).toBeInTheDocument();
@@ -84,21 +102,21 @@ describe('SkinAnvil', () => {
     ).toBeInTheDocument();
   });
 
-  test('renders skin uploaders', () => {
-    render(<SkinAnvil />);
+  test('renders skin uploaders', async () => {
+    await renderPage();
 
     const skinUploaders = screen.getAllByTestId(/skin-uploader-/);
     expect(skinUploaders).toHaveLength(4);
   });
 
-  test('does not render the merged skin viewer without a merged texture', () => {
-    render(<SkinAnvil />);
+  test('does not render the merged skin viewer without a merged texture', async () => {
+    await renderPage();
 
     expect(screen.queryByTestId('merged-skin-viewer')).not.toBeInTheDocument();
   });
 
-  test('shows the preview placeholder instead of the 3D viewer without a merged texture', () => {
-    render(<SkinAnvil />);
+  test('shows the preview placeholder instead of the 3D viewer without a merged texture', async () => {
+    await renderPage();
 
     expect(screen.getByTestId('skin-preview-placeholder')).toBeInTheDocument();
     expect(
@@ -107,19 +125,19 @@ describe('SkinAnvil', () => {
     expect(screen.queryByTestId('skin-viewer-3d')).not.toBeInTheDocument();
   });
 
-  test('loads the example mix', () => {
-    render(<SkinAnvil />);
-    fireEvent.click(screen.getByText('Try an Example'));
+  test('loads the example mix', async () => {
+    await renderPage();
+    await click(screen.getByText('Try an Example'));
 
-    const [skins, parts] = useMergedSkinTexture.mock.lastCall;
+    const [{ skins, selectedParts }] = mergeProject.mock.lastCall;
     expect(skins).toEqual(exampleSkins);
     expect(skins.every((s) => s.startsWith('data:image/png'))).toBe(true);
-    expect(Object.keys(parts).sort()).toEqual([...skinParts].sort());
+    expect(Object.keys(selectedParts).sort()).toEqual([...skinParts].sort());
   });
 
-  test('offers the example only while no skins are loaded', () => {
-    render(<SkinAnvil />);
-    fireEvent.click(screen.getAllByText('Upload Skin')[2]);
+  test('offers the example only while no skins are loaded', async () => {
+    await renderPage();
+    await click(screen.getAllByText('Upload Skin')[2]);
 
     expect(screen.queryByText('Try an Example')).not.toBeInTheDocument();
     expect(
@@ -127,14 +145,11 @@ describe('SkinAnvil', () => {
     ).toBeInTheDocument();
   });
 
-  test('renders the merged skin viewer live once a texture exists', () => {
+  test('renders the merged skin viewer live once a texture exists', async () => {
     const mockUrl = 'data:image/png;base64,mock-merged-skin';
-    useMergedSkinTexture.mockReturnValue({
-      mergedSkinUrl: mockUrl,
-      error: null,
-    });
+    mergeProject.mockReturnValue({ url: mockUrl });
 
-    render(<SkinAnvil />);
+    await renderPage();
 
     expect(screen.getByTestId('merged-skin-viewer')).toBeInTheDocument();
     expect(screen.getByText(mockUrl)).toBeInTheDocument();
@@ -146,133 +161,135 @@ describe('SkinAnvil', () => {
     ).not.toBeInTheDocument();
   });
 
-  test('offers the paint/edit button only when a merged skin exists', () => {
-    render(<SkinAnvil />);
+  test('offers the paint/edit button only when a merged skin exists', async () => {
+    await renderPage();
     expect(screen.queryByTestId('edit-skin-button')).not.toBeInTheDocument();
 
-    useMergedSkinTexture.mockReturnValue({
-      mergedSkinUrl: 'data:image/png;base64,mock-merged-skin',
-      error: null,
+    mergeProject.mockReturnValue({
+      url: 'data:image/png;base64,mock-merged-skin',
     });
-    render(<SkinAnvil />);
+    await renderPage();
     expect(screen.getByTestId('edit-skin-button')).toBeInTheDocument();
   });
 
   // Merge mock whose output names the painted Head, if any
   const mockMergeWithPaint = () =>
-    useMergedSkinTexture.mockImplementation((skins, selectedParts, paint) => {
-      const source = skins[selectedParts.Head];
-      if (!source) return { mergedSkinUrl: null, error: null };
-      return {
-        mergedSkinUrl: paint?.[source]?.Head?.url ?? `data:merged-${source}`,
-        error: null,
-      };
-    });
+    mergeProject.mockImplementation(
+      ({ skins, selectedParts, paint }, { withPaint = true } = {}) => {
+        const source = skins[selectedParts.Head];
+        if (!source) return { url: null };
+        const painted = withPaint && paint[source]?.Head?.url;
+        return { url: painted || `data:merged-${source}` };
+      }
+    );
   const previewUrl = () =>
     screen.getByTestId('skin-viewer-3d').getAttribute('data-skinurl');
-  const paintHead = () => {
-    fireEvent.click(screen.getByTestId('edit-skin-button'));
-    fireEvent.click(screen.getByTestId('editor-save'));
+  const paintHead = async () => {
+    await click(screen.getByTestId('edit-skin-button'));
+    await click(screen.getByText('Stroke'));
+    await click(screen.getByText('Done'));
   };
-  const upload = (index) =>
-    fireEvent.click(screen.getAllByText('Upload Skin')[index]);
+  const upload = (index) => click(screen.getAllByText('Upload Skin')[index]);
+  const ctrl = (key, options) =>
+    fireEvent.keyDown(document.body, { key, ctrlKey: true, ...options });
   const editedUrl = 'data:image/png;base64,edited-skin';
 
-  test('opens the editor and routes saved edits into both previews', () => {
+  test('shows each stroke in both previews right away', async () => {
     mockMergeWithPaint();
-    render(<SkinAnvil />);
-    upload(0);
+    await renderPage();
+    await upload(0);
     expect(screen.queryByTestId('skin-editor-modal')).not.toBeInTheDocument();
 
-    paintHead();
-    expect(screen.queryByTestId('skin-editor-modal')).not.toBeInTheDocument();
+    await click(screen.getByTestId('edit-skin-button'));
+    await click(screen.getByText('Stroke'));
     expect(previewUrl()).toBe(editedUrl);
     expect(screen.getByText(editedUrl)).toBeInTheDocument();
-  });
-
-  test('cancelling the editor keeps the merged skin untouched', () => {
-    const mockUrl = 'data:image/png;base64,mock-merged-skin';
-    useMergedSkinTexture.mockReturnValue({
-      mergedSkinUrl: mockUrl,
-      error: null,
-    });
-
-    render(<SkinAnvil />);
-    fireEvent.click(screen.getByTestId('edit-skin-button'));
-    fireEvent.click(screen.getByTestId('editor-cancel'));
-
+    await click(screen.getByText('Done'));
     expect(screen.queryByTestId('skin-editor-modal')).not.toBeInTheDocument();
-    expect(screen.getByTestId('skin-viewer-3d')).toHaveAttribute(
-      'data-skinurl',
-      mockUrl
-    );
+    expect(previewUrl()).toBe(editedUrl);
   });
 
-  test('adding another skin keeps paint; replacing the painted one asks', () => {
+  test('the editor only undoes its own strokes; the page undoes them too', async () => {
     mockMergeWithPaint();
-    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false);
-    render(<SkinAnvil />);
-    upload(0);
-    paintHead();
-
-    upload(1);
-    expect(confirmSpy).not.toHaveBeenCalled();
-    expect(previewUrl()).toBe(editedUrl);
-
-    upload(0);
-    expect(confirmSpy).toHaveBeenCalledTimes(1);
-    expect(previewUrl()).toBe(editedUrl);
-
-    confirmSpy.mockReturnValue(true);
-    upload(0);
+    await renderPage();
+    await upload(0);
+    await click(screen.getByTestId('edit-skin-button'));
+    expect(screen.getByText('Undo Stroke')).toBeDisabled();
+    await click(screen.getByText('Stroke'));
+    await click(screen.getByText('Undo Stroke'));
     expect(previewUrl()).toBe('data:merged-data:mock-skin-0');
+    expect(screen.getByText('Undo Stroke')).toBeDisabled();
+
+    await click(screen.getByText('Stroke'));
+    await click(screen.getByText('Done'));
+    ctrl('z');
+    expect(previewUrl()).toBe('data:merged-data:mock-skin-0');
+    ctrl('z');
+    expect(screen.queryByTestId('skin-viewer-3d')).not.toBeInTheDocument();
+  });
+
+  test('undoes replacing and deleting a painted skin without asking', async () => {
+    mockMergeWithPaint();
+    const confirmSpy = vi.spyOn(window, 'confirm');
+    await renderPage();
+    await upload(0);
+    await paintHead();
+    await upload(1);
+    expect(previewUrl()).toBe(editedUrl);
+
+    await click(screen.getByText('Delete Skin 0'));
+    expect(screen.queryByTestId('skin-viewer-3d')).not.toBeInTheDocument();
+    ctrl('z');
+    expect(previewUrl()).toBe(editedUrl);
+    ctrl('Z', { shiftKey: true });
+    expect(screen.queryByTestId('skin-viewer-3d')).not.toBeInTheDocument();
+    await click(screen.getByLabelText('Undo'));
+    expect(previewUrl()).toBe(editedUrl);
+
+    // The second skin, then the paint, which was a single step
+    ctrl('z');
+    ctrl('z');
+    expect(previewUrl()).toBe('data:merged-data:mock-skin-0');
+    ctrl('y');
+    expect(previewUrl()).toBe(editedUrl);
+    expect(confirmSpy).not.toHaveBeenCalled();
     confirmSpy.mockRestore();
   });
 
-  test('restores skins and paint after a reload', () => {
+  test('ignores undo shortcuts in text fields and behind the editor', async () => {
     mockMergeWithPaint();
-    const { unmount } = render(<SkinAnvil />);
-    upload(0);
-    paintHead();
+    await renderPage();
+    await upload(0);
+    fireEvent.keyDown(screen.getByLabelText('Search'), {
+      key: 'z',
+      ctrlKey: true,
+    });
+    await click(screen.getByTestId('edit-skin-button'));
+    ctrl('z');
+    expect(previewUrl()).toBe('data:merged-data:mock-skin-0');
+    await click(screen.getByText('Done'));
+    ctrl('z');
+    expect(screen.queryByTestId('skin-viewer-3d')).not.toBeInTheDocument();
+  });
+
+  test('restores skins and paint after a reload', async () => {
+    mockMergeWithPaint();
+    const { unmount } = await renderPage();
+    await upload(0);
+    await paintHead();
     unmount();
 
-    render(<SkinAnvil />);
+    await renderPage();
     expect(previewUrl()).toBe(editedUrl);
     expect(screen.queryByTestId('skin-editor-modal')).not.toBeInTheDocument();
   });
 
-  test('reopens the editor on an unsaved draft, and drops stale ones', () => {
-    mockMergeWithPaint();
-    const { unmount } = render(<SkinAnvil />);
-    upload(0);
-    unmount();
-
-    saveDraft({
-      originalUrl: 'data:merged-data:mock-skin-0',
-      dataUrl: 'data:draft',
-    });
-    const reloaded = render(<SkinAnvil />);
-    expect(screen.getByTestId('skin-editor-modal')).toHaveAttribute(
-      'data-drafturl',
-      'data:draft'
-    );
-    fireEvent.click(screen.getByTestId('editor-cancel'));
-    expect(loadDraft()).toBeNull();
-    reloaded.unmount();
-
-    saveDraft({ originalUrl: 'data:other', dataUrl: 'data:draft' });
-    render(<SkinAnvil />);
-    expect(screen.queryByTestId('skin-editor-modal')).not.toBeInTheDocument();
-    expect(loadDraft()).toBeNull();
-  });
-
-  test('displays error message when the merge hook reports one', () => {
-    useMergedSkinTexture.mockReturnValue({
-      mergedSkinUrl: null,
-      error: 'Error building merged skin: Failed to load skin image',
+  test('displays error message when the merge fails', async () => {
+    mergeProject.mockImplementation(() => {
+      throw new Error('A skin image was not loaded');
     });
 
-    render(<SkinAnvil />);
+    await renderPage();
 
     expect(screen.getByText(/Error building merged skin/)).toBeInTheDocument();
   });

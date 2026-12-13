@@ -36,7 +36,7 @@ Everything interesting happens client-side. The backend is a thin Express proxy 
 
 **3D painting via UV raycasting.** The editor casts a ray from the cursor into the [skinview3d](https://github.com/bs-community/skinview3d) scene, filters hits to front-facing faces on the active layer (the overlay is double-sided, so naive raycasts land on interior walls), converts the hit's UV coordinates to a texel, and paints it. Drag strokes are interpolated with Bresenham's line algorithm so fast mouse movement doesn't leave gaps.
 
-**An editing engine built on a document canvas.** While the editor is open, an offscreen 64x64 canvas is the single source of truth. Tools mutate it through pure pixel-math helpers (UV-to-texel mapping, flood fill, line rasterization), a version counter drives cheap re-renders, and undo/redo snapshots the pixel buffer. The base and overlay skin layers can be masked independently so you can edit a jacket without touching the skin underneath.
+**An editing engine built on a document canvas.** Tools paint on an offscreen 64x64 canvas through pure pixel-math helpers (UV-to-texel mapping, flood fill, line rasterization), and a version counter drives cheap re-renders. Each finished stroke is committed to one immutable project object that also holds the skins, part choices, and arm width, so a single undo history covers the whole app. The base and overlay skin layers can be masked independently so you can edit a jacket without touching the skin underneath.
 
 **One Three.js instance, carefully shared.** The paint raycaster must operate on skinview3d's scene graph, so `three` is pinned to the exact version skinview3d resolves. Two Three.js instances would mean raycasts against geometry from a different renderer, which fails silently.
 
@@ -44,9 +44,9 @@ Everything interesting happens client-side. The backend is a thin Express proxy 
 
 ```text
 client/  React 18 + Vite 8
-  hooks/useSkinManagement    skins + part-selection state
-  hooks/useMergedSkinTexture client-side merge -> PNG data URL
-  hooks/useSkinEditor        paint engine: tools, layers, history
+  hooks/useProject           skins, part choices, paint, undo history
+  lib/mergeProject           client-side merge -> PNG data URL
+  hooks/useSkinEditor        paint engine: tools, layers, strokes
   components/SkinEditor/     editor modal, 3D paint viewport, 2D pixel grid
   constants/skinParts.js     single source of truth for skin-layout geometry
 

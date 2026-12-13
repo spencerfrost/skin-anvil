@@ -49,24 +49,33 @@ network calls or server files exist.
 
 ## Core Modules You Should Know First
 ### Frontend state and behavior
-- `client/src/hooks/useSkinManagement.js`
-  - owns `skins`, `selectedParts`, and `armModel` (the user's classic/slim
-    choice; `null` lets the source skins decide)
-  - a new skin only fills parts that have no skin yet
-  - handles upload/delete/part-selection state transitions
-- `client/src/hooks/useMergedSkinTexture.js`
-  - composites the merged 64x64 skin in a canvas from `skins` + `selectedParts`
-  - re-runs automatically on every change; returns
-    `{ mergedSkinUrl, model, error }` where `mergedSkinUrl` is a PNG data URL (or
-    `null` when nothing is selected) and `model` is the arm width it was built for
+- `client/src/lib/project.js`
+  - the user's work as one immutable object: `skins`, `selectedParts`,
+    `armModel` (the user's classic/slim choice; `null` lets the source skins
+    decide), and `paint` (per source skin and part, with the arm model it was
+    painted on). Same shape as the saved session
+  - pure functions for every change; they return the same object if nothing
+    changed. A new skin only fills parts that have no skin yet
+- `client/src/lib/history.js`
+  - undo/redo over whole projects (`past`, `present`, `future`), capped at 100
+    steps. Entries have increasing ids
+- `client/src/hooks/useProject.js`
+  - holds the project and its history, loads the saved session, and autosaves
+  - shared by the main page and the paint editor. `undoSince` keeps the editor's
+    undo from going past the point where it was opened
+- `client/src/lib/imageCache.js`
+  - decoded 64x64 pixels by image URL, so merging doesn't wait for images
+- `client/src/lib/mergeProject.js`
+  - merges a project into `{ url, pixels, model }`: a PNG data URL (or `null`
+    when nothing is selected), the same as pixels, and the arm width it was built for. The page calls it
+    on every project change
   - safe because all source skins are same-origin data URLs (no canvas taint)
-- `client/src/hooks/usePaintEdits.js`
-  - saved paint per source skin and part, with the arm model it was painted on
 - `client/src/hooks/useSkinEditor.js`
-  - editing engine for the paint editor: owns the offscreen 64x64 "document
-    canvas" (single source of truth while editing), tool/color/layer state,
-    stroke history (full-frame ImageData snapshots, capped at 64), and a
-    `version` counter that both editor views watch to refresh
+  - the paint editor's engine: tool/color/layer state, the offscreen 64x64
+    "document canvas", and a `version` counter that both views watch to refresh
+  - the canvas is a working copy for the current stroke only. Each finished
+    stroke is committed to the project, and the canvas is redrawn from the merged
+    skin whenever the project changes, including on undo and redo
   - all tools respect the active-layer mask from `constants/skinLayers.js`
 
 ### Frontend rendering and interaction
@@ -103,15 +112,15 @@ network calls or server files exist.
 - `client/src/components/ToastProvider.jsx` + `client/src/hooks/useToast.js`
   - game-style toasts, mounted app-wide in `App.jsx` above the editor modal
     (`z-[60]`); `useToast()` returns `showToast({ title, description, skinUrl })`
-  - used to confirm editor saves and downloads. Errors stay inline, so they
+  - used to confirm downloads and explain resized HD skins. Errors stay inline, so they
     don't disappear before they are read
 - `client/src/components/ui/tooltip.jsx`
   - game-style tooltip for icon-only buttons (hover and keyboard focus),
     portaled to `body` so the editor's scrolling panels don't clip it
 - `client/src/components/SkinEditor/` (paint editor)
   - `SkinEditorModal.jsx`: near-fullscreen overlay dialog; hosts
-    `useSkinEditor`, initializes the document canvas from the displayed skin
-    URL, handles Save/Cancel (dirty-confirm), Escape, Ctrl+Z / Ctrl+Shift+Z /
+    `useSkinEditor`, handles closing (Done, X, or Escape; there is nothing to
+    save or discard), Ctrl+Z / Ctrl+Shift+Z /
     Ctrl+Y, single-key tool shortcuts (B/E/G/S/T/A/I, M, L, [ and ]), and focus
     management (tab trap; mouse clicks hand focus back to the dialog so Space
     keeps orbiting the model)
@@ -130,7 +139,7 @@ network calls or server files exist.
     layer is hidden while painting the base layer.
   - `TextureCanvas2D.jsx`: expanded 64x64 pixel-grid view with an overlay
     that dims inactive-layer regions; same pointer painting flow
-  - `EditorToolbar.jsx`: base/overlay layer toggle, mirror, undo/redo, save
+  - `EditorToolbar.jsx`: base/overlay layer toggle, mirror, undo/redo, done
   - `EditorPanel.jsx`: side panel with the tools (brush, eraser, bucket, shade,
     stamp, adjust, eyedropper) and the options for the selected one (size,
     color, textures, contrast, hue shift, fill mode and tolerance, recent and
@@ -182,8 +191,9 @@ network calls or server files exist.
 - `client/src/lib/brushTextures.js`
   - procedural brush textures; each maps texel position + seed to a shade index
 - `client/src/lib/sessionStore.js`
-  - localStorage reads/writes for the session and the editor draft; validates on
-    load and tolerates full or blocked storage
+  - localStorage reads/writes for the session; validates on load and tolerates
+    full or blocked storage. Also reads the unsaved drafts older versions left,
+    which `useProject` turns into one undoable paint step and deletes
 - `client/src/lib/paintTools.js`
   - pure pixel helpers for the editor: `uvToTexel` (three.js UV → 64x64 texel,
     v-flipped), `bresenhamLine`, `brushFootprint`, bounded `floodRegion` with
@@ -198,21 +208,21 @@ network calls or server files exist.
 
 ## End-to-End Runtime Flow
 1. User uploads skins or fetches by name/UUID from each uploader card.
-2. `useSkinManagement` stores base64 data URLs in `skins[index]`.
+2. `useProject` decodes each skin, then stores its base64 data URL in `skins[index]`.
 3. User clicks parts on `PartSelector` canvases, updating `selectedParts[part] = skinIndex`.
-4. `useMergedSkinTexture` immediately composites the merged 64x64 skin in a
+4. `mergeProject` immediately composites the merged 64x64 skin in a
    canvas (copying each part's `skinTextureRegions` rectangle from its source
    skin) and produces a PNG data URL.
 5. `SkinPreviewSection` (center column) renders that data URL live in the
    interactive 3D viewer, and `MergedSkinViewer` (below the grid) renders the
    2D texture view — no button press, no network call.
 6. Download hands the same data URL to the browser via an `<a download>` link.
-7. Optionally, "Paint / Edit" opens `SkinEditorModal`. Saving records the edited
-   PNG for each changed part in `usePaintEdits`, and the page feeds
-   `useMergedSkinTexture(skins, selectedParts, paint)` to both previews and the
-   download link. A second, unpainted merge is the editor's "original".
-8. Skins, part selection, and saved paint are autosaved to localStorage. Unsaved
-   strokes are saved as a draft, and a refresh reopens the editor on them.
+7. Optionally, "Paint / Edit" opens `SkinEditorModal`. Each stroke is
+   recorded in the project's `paint` for the parts it touched, as one undo step,
+   and both previews and the download link follow. A second, unpainted merge is the
+   editor's "original".
+8. The project is autosaved to localStorage after every change. The undo history
+   is not.
 
 ## API Contract (Current)
 ### GET `/api/fetch-skin/:name`
@@ -241,8 +251,7 @@ network calls or server files exist.
 - A merged skin has one arm model: the user's choice, or slim only if every arm
   and sleeve comes from a slim skin. Arms of the other model are resized during
   the merge, so sources and paint are never changed by switching.
-- The editor takes the merge's arm model on open and keeps it for the session.
-  Only texels on a rendered face are paintable, and the eraser is disabled on
+- The editor uses the merge's arm model, which painting never changes. Only texels on a rendered face are paintable, and the eraser is disabled on
   the base layer: Minecraft renders that layer opaque, and transparent arm
   texels make viewers misdetect classic skins as slim.
 - Within a stroke, each texel's new color depends only on its pre-stroke color
@@ -251,10 +260,19 @@ network calls or server files exist.
   adjustment began, so they never compound, and the whole adjustment is one undo
   step. Any other edit, undo, or change of part, layer, or mirroring ends it and
   returns the sliders to neutral.
-- Saved paint is keyed by source skin URL and part (`''` for parts with no
+- A stroke only commits the parts it touched. Committing others would replace
+  the saved paint of resized arms with the resized version. A touched part that
+  matches its unpainted source loses its paint entry.
+- Compare skins only as pixels read back from a canvas, which rounds
+  semi-transparent pixels. Otherwise untouched parts look edited.
+- Paint is keyed by source skin URL and part (`''` for parts with no
   source), so swapping a part hides its paint and swapping back restores it.
-  Replacing or deleting a painted skin removes its paint, behind a confirm.
-- A draft is only restored onto the exact merge it was painted on.
+  Replacing or deleting a painted skin removes its paint; undo restores both.
+- An image must be in `imageCache` before its URL enters the project.
+  `useProject` does both in one step, and drops images that neither the project
+  nor its history uses.
+- Autosave starts only after the saved session has loaded. Saved images that
+  can't be read are skipped.
 
 ## Known Risks and Gotchas
 1. Port mismatch risk in development
@@ -287,15 +305,18 @@ Current tests live under `client/src/__tests__/`:
 - `SkinViewer3D.test.js`: component structure and lifecycle basics
 - `paintTools.test.js`: UV→texel mapping, Bresenham, flood region, layer helpers (pure, no mocks)
 - `skinFaces.test.js`: face map, mirroring, and model detection
-- `paintPersistence.test.js`: paint kept across part swaps, session storage
+- `project.test.js`, `history.test.js`: project changes (including paint kept across part swaps), undo/redo
+- `useProject.test.js`: loading, autosave, image cache upkeep, old draft import
+- `mergeProject.test.js`: merged pixels and arm model, with and without paint
+- `sessionStore.test.js`: session storage
 - `shading.test.js`: color shades, palette extraction, brush textures
 - `adjustments.test.js`: color matching, shading, stamp placement
-- `useSkinEditor.test.jsx`: editing engine via `renderHook` with an in-memory 2D-context mock
+- `useSkinEditor.test.jsx`: editing engine on a real project, with an in-memory 2D-context mock
 - `PaintViewport3D.test.jsx`: mocked skinview3d/three with scripted raycast hits (controls remap, layer/facing filters, stroke lifecycle)
 - `ToastProvider.test.jsx`: toast lifecycle, limit, download confirmation
 - `ColorPicker.test.jsx`: shade, hue and hex input, HSV conversion
 - `Tooltip.test.jsx`: hover, keyboard focus, disabled buttons
-- `SkinEditorModal.test.jsx`: save/cancel/dirty-confirm, keyboard shortcuts
+- `SkinEditorModal.test.jsx`: closing, keyboard shortcuts
 
 Notes:
 - Tests are frontend-focused; backend controller behavior has no dedicated test suite in this repo.
@@ -304,8 +325,8 @@ Notes:
 ## Recommended Reading Order Before Changes
 1. `README.md`
 2. `client/src/pages/SkinAnvil/index.jsx`
-3. `client/src/hooks/useSkinManagement.js`
-4. `client/src/hooks/useMergedSkinTexture.js`
+3. `client/src/lib/project.js` and `client/src/hooks/useProject.js`
+4. `client/src/lib/mergeProject.js`
 5. `client/src/constants/skinParts.js`
 6. `client/src/components/PartSelector.js`
 7. `client/src/components/MergedSkinViewer.js`
@@ -314,7 +335,7 @@ Notes:
 
 ## Change Playbooks
 ### If changing merge behavior
-- Update `useMergedSkinTexture.js` and/or `skinTextureRegions` in
+- Update `lib/mergeProject.js`, `lib/skinPixels.js`, and/or `skinTextureRegions` in
   `constants/skinParts.js` — merging is fully client-side.
 - Validate with the live preview and a downloaded PNG.
 
@@ -326,7 +347,7 @@ Notes:
 - Re-run relevant tests and manual click-selection checks.
 
 ### If changing the paint editor
-- Painting logic lives in `useSkinEditor.js` (state/history) and
+- Painting logic lives in `useSkinEditor.js` (tools and strokes) and
   `lib/paintTools.js` (pure pixel math); the views only translate pointer
   events into texels.
 - To add a brush texture, add it to `TEXTURES` and `LEVELS` in
@@ -336,7 +357,7 @@ Notes:
   `PaintViewport3D.jsx` — keep the front-facing + active-layer hit filter, and
   never recreate the viewer per stroke.
 - Validate by painting in both views (each must live-update the other),
-  undo/redo, and a save round-trip into the main previews.
+  then closing the editor and undoing from the main page.
 
 ### If changing networking or environments
 - Keep API/server origin logic centralized in `client/src/lib/utils.js`.

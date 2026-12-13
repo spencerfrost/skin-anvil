@@ -17,8 +17,6 @@ import EditorToolbar from './EditorToolbar';
 import PaintViewport3D from './PaintViewport3D';
 import TextureCanvas2D from './TextureCanvas2D';
 
-const DISCARD_MESSAGE = 'Discard your painted changes?';
-
 const VIEWS = { MODEL: '3d', TEXTURE: '2d' };
 const VIEW_BUTTONS = [
   { view: VIEWS.MODEL, label: '3D Model' },
@@ -63,73 +61,31 @@ const applyShortcut = (editor, key) => {
   return true;
 };
 
-// Near-fullscreen paint editor. Initializes its document canvas from
-// `skinUrl`, lets the user paint in 3D and 2D, and returns the edited PNG
-// data URL via onSave, along with the parts that differ from `originalUrl` (the
-// skin without paint). Unsaved work is reported through onDraftChange (null
-// when there is none) and can be handed back as `draftUrl`. `model` is the arm
-// width of the skin.
-const SkinEditorModal = ({
-  skinUrl,
-  originalUrl,
-  draftUrl,
-  model,
-  onSave,
-  onCancel,
-  onDraftChange,
-}) => {
-  const editor = useSkinEditor();
-  const [status, setStatus] = useState('loading'); // loading | ready | error
+// Near-fullscreen paint editor: tools, a 3D view, and a 2D view. Every stroke
+// goes straight into the project, so closing it has nothing to save or discard.
+// See useSkinEditor for the other props.
+const SkinEditorModal = ({ onClose, ...editorProps }) => {
+  const editor = useSkinEditor(editorProps);
   const [phoneView, setPhoneView] = useState(VIEWS.MODEL);
   const containerRef = useRef(null);
   const previousFocusRef = useRef(null);
   const editorRef = useRef(editor);
   editorRef.current = editor;
 
-  const {
-    initFromUrl,
-    isDirty,
-    canUndo,
-    revision,
-    undo,
-    redo,
-    toDataURL,
-    getChangedParts,
-  } = editor;
+  const { undo, redo } = editor;
 
-  useEffect(() => {
-    let cancelled = false;
-    initFromUrl(skinUrl, { originalUrl, draftUrl, model })
-      .then(() => !cancelled && setStatus('ready'))
-      .catch(() => !cancelled && setStatus('error'));
-    return () => {
-      cancelled = true;
-    };
-    // The editor snapshots its URLs on open; later merges don't re-init it.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [initFromUrl]);
+  const handleClose = useCallback(() => {
+    editorRef.current.commitStroke(); // in case one is under way
+    onClose();
+  }, [onClose]);
 
-  // Autosave after every stroke, undo, and redo
-  useEffect(() => {
-    if (status === 'ready') onDraftChange(canUndo ? toDataURL() : null);
-  }, [status, revision, canUndo, toDataURL, onDraftChange]);
-
-  const handleCancel = useCallback(() => {
-    if (isDirty && !window.confirm(DISCARD_MESSAGE)) return;
-    onCancel();
-  }, [isDirty, onCancel]);
-
-  const handleSave = useCallback(() => {
-    onSave(toDataURL(), getChangedParts());
-  }, [onSave, toDataURL, getChangedParts]);
-
-  // Escape to cancel, Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y for history, plus the
+  // Escape to close, Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y for history, plus the
   // single-key tool shortcuts.
   useEffect(() => {
     const handleKeyDown = (e) => {
       if (e.key === 'Escape') {
         e.preventDefault();
-        handleCancel();
+        handleClose();
         return;
       }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
@@ -153,7 +109,7 @@ const SkinEditorModal = ({
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [handleCancel, undo, redo]);
+  }, [handleClose, undo, redo]);
 
   // Minimal focus management: move focus into the dialog on open, restore on
   // close, and keep Tab cycling within it.
@@ -221,77 +177,63 @@ const SkinEditorModal = ({
                 size="icon"
                 title="Close editor"
                 aria-label="Close editor"
-                onClick={handleCancel}
+                onClick={handleClose}
               >
                 <X className="h-4 w-4" />
               </Button>
             </CardHeader>
 
-            {status === 'ready' && (
-              <EditorToolbar editor={editor} onSave={handleSave} />
-            )}
+            <EditorToolbar editor={editor} onDone={handleClose} />
 
             <CardContent className="min-h-0 flex-1 p-2">
-              {status === 'loading' && (
-                <p className="flex h-full items-center justify-center font-minecraft text-white/70">
-                  Loading skin…
-                </p>
-              )}
-              {status === 'error' && (
-                <p className="flex h-full items-center justify-center font-minecraft text-red-400">
-                  Failed to load the skin into the editor.
-                </p>
-              )}
-              {status === 'ready' && (
-                <div className="flex h-full flex-col-reverse gap-2 sm:flex-row">
-                  <div className="mc-scroll min-h-0 flex-1 overflow-y-auto sm:w-56 sm:flex-none">
-                    <EditorPanel editor={editor} />
+              <div className="flex h-full flex-col-reverse gap-2 sm:flex-row">
+                <div className="mc-scroll min-h-0 flex-1 overflow-y-auto sm:w-56 sm:flex-none">
+                  <EditorPanel editor={editor} />
+                </div>
+                <div className="flex min-h-0 min-w-0 flex-[1.2] flex-col gap-2 sm:flex-1">
+                  {/* Phones only have room for one view at a time */}
+                  <div
+                    className="flex shrink-0 gap-2 p-0.5 sm:hidden"
+                    role="group"
+                    aria-label="View"
+                  >
+                    {VIEW_BUTTONS.map(({ view, label }) => (
+                      <Button
+                        key={view}
+                        aria-pressed={phoneView === view}
+                        className={cn(
+                          'h-8 w-auto flex-1 text-sm',
+                          phoneView === view && SELECTED
+                        )}
+                        onClick={() => setPhoneView(view)}
+                      >
+                        {label}
+                      </Button>
+                    ))}
                   </div>
-                  <div className="flex min-h-0 min-w-0 flex-[1.2] flex-col gap-2 sm:flex-1">
-                    {/* Phones only have room for one view at a time */}
-                    <div
-                      className="flex shrink-0 gap-2 p-0.5 sm:hidden"
-                      role="group"
-                      aria-label="View"
-                    >
-                      {VIEW_BUTTONS.map(({ view, label }) => (
-                        <Button
-                          key={view}
-                          aria-pressed={phoneView === view}
-                          className={cn(
-                            'h-8 w-auto flex-1 text-sm',
-                            phoneView === view && SELECTED
-                          )}
-                          onClick={() => setPhoneView(view)}
-                        >
-                          {label}
-                        </Button>
-                      ))}
-                    </div>
-                    <div className="editor-views min-h-0 flex-1">
-                      <div className="editor-views-layout">
-                        {/* Hidden, not unmounted, to keep the 3D camera */}
-                        <div
-                          className={cn(
-                            'min-h-0 min-w-0 flex-1 sm:block',
-                            phoneView !== VIEWS.MODEL && 'hidden'
-                          )}
-                        >
-                          <PaintViewport3D editor={editor} />
-                        </div>
-                        <div
-                          className={cn(
-                            'min-h-0 min-w-0 flex-1 sm:block',
-                            phoneView !== VIEWS.TEXTURE && 'hidden'
-                          )}
-                        >
-                          <TextureCanvas2D editor={editor} />
-                        </div>
+                  <div className="editor-views min-h-0 flex-1">
+                    <div className="editor-views-layout">
+                      {/* Hidden, not unmounted, to keep the 3D camera */}
+                      <div
+                        className={cn(
+                          'min-h-0 min-w-0 flex-1 sm:block',
+                          phoneView !== VIEWS.MODEL && 'hidden'
+                        )}
+                      >
+                        <PaintViewport3D editor={editor} />
+                      </div>
+                      <div
+                        className={cn(
+                          'min-h-0 min-w-0 flex-1 sm:block',
+                          phoneView !== VIEWS.TEXTURE && 'hidden'
+                        )}
+                      >
+                        <TextureCanvas2D editor={editor} />
                       </div>
                     </div>
                   </div>
                 </div>
-              )}
+              </div>
             </CardContent>
           </div>
         </Card>
@@ -300,14 +242,20 @@ const SkinEditorModal = ({
   );
 };
 
+const skinShape = PropTypes.shape({
+  pixels: PropTypes.instanceOf(Uint8ClampedArray).isRequired,
+  model: PropTypes.oneOf(Object.values(MODELS)).isRequired,
+});
+
 SkinEditorModal.propTypes = {
-  skinUrl: PropTypes.string.isRequired,
-  originalUrl: PropTypes.string.isRequired,
-  draftUrl: PropTypes.string,
-  model: PropTypes.oneOf(Object.values(MODELS)),
-  onSave: PropTypes.func.isRequired,
-  onCancel: PropTypes.func.isRequired,
-  onDraftChange: PropTypes.func.isRequired,
+  skin: skinShape.isRequired,
+  original: skinShape.isRequired,
+  onCommit: PropTypes.func.isRequired,
+  canUndo: PropTypes.bool.isRequired,
+  canRedo: PropTypes.bool.isRequired,
+  onUndo: PropTypes.func.isRequired,
+  onRedo: PropTypes.func.isRequired,
+  onClose: PropTypes.func.isRequired,
 };
 
 export default SkinEditorModal;

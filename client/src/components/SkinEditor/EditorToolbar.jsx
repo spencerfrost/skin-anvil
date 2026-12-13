@@ -1,7 +1,8 @@
-import { FlipHorizontal2, Redo2, RotateCcw, Undo2 } from 'lucide-react';
+import { FlipHorizontal2, RotateCcw } from 'lucide-react';
 import PropTypes from 'prop-types';
 import { LAYERS } from '../../constants/skinLayers';
 import { cn } from '../../lib/utils';
+import HistoryButtons from '../HistoryButtons';
 import { Button } from '../ui/button';
 import { Tooltip } from '../ui/tooltip';
 
@@ -11,7 +12,7 @@ const LAYER_BUTTONS = [
 ];
 
 // Document-level controls; tools and brush options live in EditorPanel.
-const EditorToolbar = ({ editor, onSave }) => {
+const EditorToolbar = ({ editor, onDone }) => {
   const { activeLayer, options } = editor;
   return (
     <div
@@ -57,26 +58,12 @@ const EditorToolbar = ({ editor, onSave }) => {
         role="group"
         aria-label="History"
       >
-        <Tooltip label="Undo" shortcut="Ctrl+Z">
-          <Button
-            size="icon-lg"
-            aria-label="Undo"
-            disabled={!editor.canUndo}
-            onClick={editor.undo}
-          >
-            <Undo2 className="h-4 w-4" />
-          </Button>
-        </Tooltip>
-        <Tooltip label="Redo" shortcut="Ctrl+Shift+Z">
-          <Button
-            size="icon-lg"
-            aria-label="Redo"
-            disabled={!editor.canRedo}
-            onClick={editor.redo}
-          >
-            <Redo2 className="h-4 w-4" />
-          </Button>
-        </Tooltip>
+        <HistoryButtons
+          canUndo={editor.canUndo}
+          canRedo={editor.canRedo}
+          onUndo={editor.undo}
+          onRedo={editor.redo}
+        />
         <Tooltip label="Remove all paint" detail="Can be undone">
           <Button
             size="icon-lg"
@@ -89,8 +76,8 @@ const EditorToolbar = ({ editor, onSave }) => {
         </Tooltip>
       </div>
 
-      <Button variant="success" size="sm" className="w-auto" onClick={onSave}>
-        Save Changes
+      <Button variant="success" size="sm" className="w-auto" onClick={onDone}>
+        Done
       </Button>
     </div>
   );
@@ -109,7 +96,7 @@ EditorToolbar.propTypes = {
     hasPaint: PropTypes.bool.isRequired,
     resetPaint: PropTypes.func.isRequired,
   }).isRequired,
-  onSave: PropTypes.func.isRequired,
+  onDone: PropTypes.func.isRequired,
 };
 
 export default EditorToolbar;

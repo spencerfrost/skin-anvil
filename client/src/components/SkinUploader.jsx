@@ -41,7 +41,7 @@ const SkinUploader = ({
     const img = await loadImage(url);
     const scale = getSkinScale(img);
     const isStandard = img.width === 64 && img.height === 64;
-    onUpload(index, isStandard ? url : pixelsToUrl(readSkinPixels(img)));
+    await onUpload(index, isStandard ? url : pixelsToUrl(readSkinPixels(img)));
     if (scale > 1) {
       showToast({
         title: 'HD Skin Resized',

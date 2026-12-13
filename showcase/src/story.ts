@@ -7,7 +7,7 @@ import { Pixels, RGBA, clone, floodFill, hex, merge, set } from "./skins/pixels"
  * one starts where the last left off.
  */
 
-/** Uploading the first skin selects every part from it (useSkinManagement). */
+/** Uploading the first skin selects every part from it (lib/project.js). */
 export const FIRST_SELECTION: Partial<Record<Part, number>> = Object.fromEntries(PARTS.map((p) => [p, 0]));
 
 /** MIX: one part per beat, clicked on its source skin's PartSelector. */

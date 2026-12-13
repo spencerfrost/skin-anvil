@@ -37,7 +37,7 @@
     },
     {
       "title": "Per-layer editing with full undo/redo",
-      "description": "Minecraft skins have an inner (base) and outer (jacket/sleeves/hat) layer occupying overlapping UV space. Each tool respects an active-layer pixel mask derived from the part-region map, so painting the jacket can't bleed onto the body underneath. Undo/redo is implemented as a capped stack (64 entries) of full-frame ImageData snapshots taken at stroke boundaries, with a byte-diff check so a stroke that ends up changing nothing doesn't pollute history."
+      "description": "Minecraft skins have an inner (base) and outer (jacket/sleeves/hat) layer occupying overlapping UV space. Each tool respects an active-layer pixel mask derived from the part-region map, so painting the jacket can't bleed onto the body underneath. Each finished stroke is committed to one immutable project object that also holds the skins and part choices, so a single undo history (capped at 100 steps) covers both the editor and the main page, with a pixel diff so a stroke that ends up changing nothing doesn't pollute history."
     }
   ],
   "challenges": [

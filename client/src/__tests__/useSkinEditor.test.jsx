@@ -1,8 +1,18 @@
-import { act, renderHook } from '@testing-library/react';
+import { act, render } from '@testing-library/react';
+import { useMemo } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { MODELS } from '../constants/skinFaces';
 import { LAYERS } from '../constants/skinLayers';
+import { skinParts } from '../constants/skinParts';
+import { useProject } from '../hooks/useProject';
 import { TEXTURES } from '../lib/brushTextures';
 import { FILL_MODES, TOOLS, useSkinEditor } from '../hooks/useSkinEditor';
+import { mergeProject } from '../lib/mergeProject';
+import { saveSession } from '../lib/sessionStore';
+
+vi.mock('../lib/loadImage', () => ({
+  loadImage: async (url) => ({ width: 64, height: 64, url }),
+}));
 
 // In-memory 2D context mock backed by a real pixel buffer, so the hook's
 // canvas operations (fillRect/clearRect/getImageData/putImageData) behave
@@ -13,6 +23,12 @@ const parseHex = (hex) => {
   const value = parseInt(hex.slice(1), 16);
   return [(value >> 16) & 0xff, (value >> 8) & 0xff, value & 0xff, 255];
 };
+
+// Images are data URLs of the raw pixels
+const toUrl = (data) => `data:${btoa(String.fromCharCode(...data))}`;
+const fromUrl = (url) =>
+  Uint8ClampedArray.from(atob(url.slice(5)), (char) => char.charCodeAt(0));
+const BLANK = toUrl(new Uint8ClampedArray(SIZE * SIZE * 4));
 
 const createMockContext = (canvas) => {
   const data = new Uint8ClampedArray(SIZE * SIZE * 4);
@@ -58,7 +74,7 @@ const createMockContext = (canvas) => {
         }
       }
     },
-    drawImage: vi.fn(),
+    drawImage: ({ url }) => data.set(fromUrl(url)),
     _data: data,
   };
   return ctx;
@@ -69,28 +85,24 @@ const pixelAt = (ctx, x, y) => {
   return Array.from(ctx._data.subarray(i, i + 4));
 };
 
-let lastCtx;
 let originalGetContext;
 let originalToDataURL;
-let originalImage;
+let docCtx; // the editor's canvas
 
 beforeEach(() => {
+  localStorage.clear();
   originalGetContext = HTMLCanvasElement.prototype.getContext;
   originalToDataURL = HTMLCanvasElement.prototype.toDataURL;
-  originalImage = global.Image;
   HTMLCanvasElement.prototype.getContext = function () {
-    if (!this._mockCtx) this._mockCtx = createMockContext(this);
-    lastCtx = this._mockCtx;
+    this._mockCtx ??= createMockContext(this);
     return this._mockCtx;
   };
-  HTMLCanvasElement.prototype.toDataURL = vi.fn(
-    () => 'data:image/png;base64,edited'
-  );
-  global.Image = class {
-    constructor() {
-      this.width = 64;
-      this.height = 64;
-      setTimeout(() => this.onload && this.onload(), 0);
+  HTMLCanvasElement.prototype.toDataURL = function () {
+    return toUrl(this._mockCtx._data);
+  };
+  global.ImageData = class {
+    constructor(data, width, height) {
+      Object.assign(this, { data, width, height });
     }
   };
 });
@@ -98,36 +110,79 @@ beforeEach(() => {
 afterEach(() => {
   HTMLCanvasElement.prototype.getContext = originalGetContext;
   HTMLCanvasElement.prototype.toDataURL = originalToDataURL;
-  global.Image = originalImage;
-  lastCtx = undefined;
+  delete global.ImageData;
 });
 
+// Runs the editor on a real project holding one blank skin. `result.current` is
+// the editor, and `result.project` what useProject returns.
+const renderEditor = async () => {
+  saveSession({
+    skins: [BLANK, null, null, null],
+    selectedParts: Object.fromEntries(skinParts.map((part) => [part, 0])),
+    paint: {},
+    armModel: MODELS.CLASSIC,
+  });
+  const result = {};
+  const Editor = (props) => {
+    result.current = useSkinEditor(props);
+    return null;
+  };
+  const Page = () => {
+    const state = useProject();
+    const { project, isLoading } = state;
+    result.project = state;
+    const skins = useMemo(
+      () => ({
+        skin: mergeProject(project),
+        original: mergeProject(project, { withPaint: false }),
+      }),
+      [project]
+    );
+    if (isLoading) return null;
+    return (
+      <Editor
+        {...skins}
+        onCommit={state.commitPaint}
+        canUndo={state.canUndo}
+        canRedo={state.canRedo}
+        onUndo={state.undo}
+        onRedo={state.redo}
+      />
+    );
+  };
+  await act(async () => {
+    render(<Page />);
+  });
+  docCtx = result.current.getDocumentCanvas()._mockCtx;
+  return { result };
+};
+const savedPaint = (result) => result.project.project.paint[BLANK] ?? {};
+
 describe('useSkinEditor', () => {
-  it('paints pixels on the active (inner) layer with the pencil', () => {
-    const { result } = renderHook(() => useSkinEditor());
+  it('paints pixels on the active (inner) layer with the pencil', async () => {
+    const { result } = await renderEditor();
     act(() => {
       result.current.setColorHex('#ff0000');
     });
     act(() => {
       result.current.paintLine(8, 8, 10, 8); // Head region
     });
-    expect(pixelAt(lastCtx, 8, 8)).toEqual([255, 0, 0, 255]);
-    expect(pixelAt(lastCtx, 10, 8)).toEqual([255, 0, 0, 255]);
+    expect(pixelAt(docCtx, 8, 8)).toEqual([255, 0, 0, 255]);
+    expect(pixelAt(docCtx, 10, 8)).toEqual([255, 0, 0, 255]);
   });
 
-  it('refuses to paint outside the active layer or in dead zones', () => {
-    const { result } = renderHook(() => useSkinEditor());
-    result.current.getDocumentCanvas(); // force canvas creation
+  it('refuses to paint outside the active layer or in dead zones', async () => {
+    const { result } = await renderEditor();
     act(() => {
       result.current.paintLine(40, 8, 40, 8); // Hat region (outer), inner active
       result.current.paintLine(60, 20, 60, 20); // dead zone
     });
-    expect(pixelAt(lastCtx, 40, 8)).toEqual([0, 0, 0, 0]);
-    expect(pixelAt(lastCtx, 60, 20)).toEqual([0, 0, 0, 0]);
+    expect(pixelAt(docCtx, 40, 8)).toEqual([0, 0, 0, 0]);
+    expect(pixelAt(docCtx, 60, 20)).toEqual([0, 0, 0, 0]);
   });
 
-  it('paints the outer layer after switching layers', () => {
-    const { result } = renderHook(() => useSkinEditor());
+  it('paints the outer layer after switching layers', async () => {
+    const { result } = await renderEditor();
     act(() => {
       result.current.setActiveLayer(LAYERS.OUTER);
       result.current.setColorHex('#00ff00');
@@ -135,11 +190,11 @@ describe('useSkinEditor', () => {
     act(() => {
       result.current.paintLine(40, 8, 40, 8); // Hat region
     });
-    expect(pixelAt(lastCtx, 40, 8)).toEqual([0, 255, 0, 255]);
+    expect(pixelAt(docCtx, 40, 8)).toEqual([0, 255, 0, 255]);
   });
 
-  it('erases the overlay to transparency but leaves the base layer alone', () => {
-    const { result } = renderHook(() => useSkinEditor());
+  it('erases the overlay to transparency but leaves the base layer alone', async () => {
+    const { result } = await renderEditor();
     const paintBoth = () => {
       act(() => result.current.setActiveLayer(LAYERS.INNER));
       act(() => result.current.paintLine(8, 8, 8, 8)); // Head
@@ -150,12 +205,12 @@ describe('useSkinEditor', () => {
     paintBoth();
     act(() => result.current.setTool(TOOLS.ERASER));
     paintBoth();
-    expect(pixelAt(lastCtx, 8, 8)).toEqual([255, 0, 0, 255]);
-    expect(pixelAt(lastCtx, 40, 8)).toEqual([0, 0, 0, 0]);
+    expect(pixelAt(docCtx, 8, 8)).toEqual([255, 0, 0, 255]);
+    expect(pixelAt(docCtx, 40, 8)).toEqual([0, 0, 0, 0]);
   });
 
-  it('bucket-fills within the seed part on the active layer only', () => {
-    const { result } = renderHook(() => useSkinEditor());
+  it('bucket-fills within the seed part on the active layer only', async () => {
+    const { result } = await renderEditor();
     act(() => {
       result.current.setColorHex('#0000ff');
       result.current.setTool(TOOLS.BUCKET);
@@ -163,19 +218,19 @@ describe('useSkinEditor', () => {
     act(() => {
       result.current.fillAt(8, 8); // Head rect: 0,0,32,16
     });
-    expect(pixelAt(lastCtx, 0, 0)).toEqual([0, 0, 0, 0]); // unused corner
-    expect(pixelAt(lastCtx, 0, 8)).toEqual([0, 0, 255, 255]);
-    expect(pixelAt(lastCtx, 31, 15)).toEqual([0, 0, 255, 255]);
-    expect(pixelAt(lastCtx, 32, 0)).toEqual([0, 0, 0, 0]); // Hat rect untouched
+    expect(pixelAt(docCtx, 0, 0)).toEqual([0, 0, 0, 0]); // unused corner
+    expect(pixelAt(docCtx, 0, 8)).toEqual([0, 0, 255, 255]);
+    expect(pixelAt(docCtx, 31, 15)).toEqual([0, 0, 255, 255]);
+    expect(pixelAt(docCtx, 32, 0)).toEqual([0, 0, 0, 0]); // Hat rect untouched
     // fillAt on the wrong layer is a no-op
     act(() => {
       result.current.fillAt(40, 8);
     });
-    expect(pixelAt(lastCtx, 40, 8)).toEqual([0, 0, 0, 0]);
+    expect(pixelAt(docCtx, 40, 8)).toEqual([0, 0, 0, 0]);
   });
 
-  it('eyedropper adopts opaque colors and switches to pencil; ignores transparent', () => {
-    const { result } = renderHook(() => useSkinEditor());
+  it('eyedropper adopts opaque colors and switches to pencil; ignores transparent', async () => {
+    const { result } = await renderEditor();
     act(() => {
       result.current.setColorHex('#ff8000');
     });
@@ -204,8 +259,8 @@ describe('useSkinEditor', () => {
     expect(result.current.tool).toBe(TOOLS.EYEDROPPER);
   });
 
-  it('tracks stroke history with undo/redo', () => {
-    const { result } = renderHook(() => useSkinEditor());
+  it('tracks stroke history with undo/redo', async () => {
+    const { result } = await renderEditor();
     act(() => {
       result.current.setColorHex('#ff0000');
     });
@@ -215,35 +270,33 @@ describe('useSkinEditor', () => {
       result.current.commitStroke();
     });
     expect(result.current.canUndo).toBe(true);
-    expect(result.current.isDirty).toBe(true);
 
     act(() => {
       result.current.undo();
     });
-    expect(pixelAt(lastCtx, 8, 8)).toEqual([0, 0, 0, 0]);
+    expect(pixelAt(docCtx, 8, 8)).toEqual([0, 0, 0, 0]);
     expect(result.current.canUndo).toBe(false);
     expect(result.current.canRedo).toBe(true);
 
     act(() => {
       result.current.redo();
     });
-    expect(pixelAt(lastCtx, 8, 8)).toEqual([255, 0, 0, 255]);
+    expect(pixelAt(docCtx, 8, 8)).toEqual([255, 0, 0, 255]);
     expect(result.current.canRedo).toBe(false);
   });
 
-  it('does not record history for strokes that change nothing', () => {
-    const { result } = renderHook(() => useSkinEditor());
+  it('does not record history for strokes that change nothing', async () => {
+    const { result } = await renderEditor();
     act(() => {
       result.current.beginStroke();
       result.current.paintLine(60, 20, 60, 20); // dead zone: no pixels change
       result.current.commitStroke();
     });
     expect(result.current.canUndo).toBe(false);
-    expect(result.current.isDirty).toBe(false);
   });
 
-  it('clears the redo stack when a new stroke is committed', () => {
-    const { result } = renderHook(() => useSkinEditor());
+  it('clears the redo stack when a new stroke is committed', async () => {
+    const { result } = await renderEditor();
     act(() => {
       result.current.setColorHex('#ff0000');
     });
@@ -264,8 +317,8 @@ describe('useSkinEditor', () => {
     expect(result.current.canRedo).toBe(false);
   });
 
-  it('bumps version on paint operations', () => {
-    const { result } = renderHook(() => useSkinEditor());
+  it('bumps version on paint operations', async () => {
+    const { result } = await renderEditor();
     const before = result.current.version;
     act(() => {
       result.current.paintLine(8, 8, 9, 8);
@@ -273,33 +326,9 @@ describe('useSkinEditor', () => {
     expect(result.current.version).toBeGreaterThan(before);
   });
 
-  it('initFromUrl loads the image and resets history', async () => {
-    const { result } = renderHook(() => useSkinEditor());
-    act(() => {
-      result.current.setColorHex('#ff0000');
-    });
-    act(() => {
-      result.current.beginStroke();
-      result.current.paintLine(8, 8, 8, 8);
-      result.current.commitStroke();
-    });
-    expect(result.current.isDirty).toBe(true);
-    await act(async () => {
-      await result.current.initFromUrl('data:image/png;base64,source');
-    });
-    expect(lastCtx.drawImage).toHaveBeenCalled();
-    expect(result.current.isDirty).toBe(false);
-    expect(result.current.canUndo).toBe(false);
-  });
-
-  it('exports the document canvas as a PNG data URL', () => {
-    const { result } = renderHook(() => useSkinEditor());
-    expect(result.current.toDataURL()).toBe('data:image/png;base64,edited');
-  });
-
-  it('ignores undo during a stroke', () => {
-    const { result } = renderHook(() => useSkinEditor());
-    const alphas = () => [9, 10].map((x) => pixelAt(lastCtx, x, 9)[3]);
+  it('ignores undo during a stroke', async () => {
+    const { result } = await renderEditor();
+    const alphas = () => [9, 10].map((x) => pixelAt(docCtx, x, 9)[3]);
     act(() => {
       result.current.beginStroke();
       result.current.paintLine(9, 9, 9, 9);
@@ -318,34 +347,34 @@ describe('useSkinEditor', () => {
     expect(alphas()).toEqual([0, 0]);
   });
 
-  it('clips larger brushes to the face under the pointer', () => {
-    const { result } = renderHook(() => useSkinEditor());
+  it('clips larger brushes to the face under the pointer', async () => {
+    const { result } = await renderEditor();
     act(() => result.current.updateOptions({ brushSize: 3 }));
     act(() => result.current.paintLine(8, 8, 8, 8)); // corner of head front
-    expect(pixelAt(lastCtx, 9, 9)[3]).toBe(255);
-    expect(pixelAt(lastCtx, 7, 8)[3]).toBe(0); // head right
-    expect(pixelAt(lastCtx, 8, 7)[3]).toBe(0); // head top
+    expect(pixelAt(docCtx, 9, 9)[3]).toBe(255);
+    expect(pixelAt(docCtx, 7, 8)[3]).toBe(0); // head right
+    expect(pixelAt(docCtx, 8, 7)[3]).toBe(0); // head top
   });
 
-  it('mirrors strokes onto the opposite limb, textures included', () => {
-    const { result } = renderHook(() => useSkinEditor());
+  it('mirrors strokes onto the opposite limb, textures included', async () => {
+    const { result } = await renderEditor();
     act(() =>
       result.current.updateOptions({ mirror: true, texture: TEXTURES.SPECKLE })
     );
     act(() => result.current.paintLine(44, 20, 47, 20)); // right arm front
     for (let i = 0; i < 4; i++) {
-      const painted = pixelAt(lastCtx, 44 + i, 20);
+      const painted = pixelAt(docCtx, 44 + i, 20);
       expect(painted[3]).toBe(255);
-      expect(pixelAt(lastCtx, 39 - i, 52)).toEqual(painted); // left arm front
+      expect(pixelAt(docCtx, 39 - i, 52)).toEqual(painted); // left arm front
     }
   });
 
-  it('fills with several shades, and can refill them using tolerance', () => {
-    const { result } = renderHook(() => useSkinEditor());
+  it('fills with several shades, and can refill them using tolerance', async () => {
+    const { result } = await renderEditor();
     const faceColors = () => {
       const colors = new Set();
       for (let y = 8; y < 16; y++) {
-        for (let x = 8; x < 16; x++) colors.add(`${pixelAt(lastCtx, x, y)}`);
+        for (let x = 8; x < 16; x++) colors.add(`${pixelAt(docCtx, x, y)}`);
       }
       return colors.size;
     };
@@ -365,8 +394,8 @@ describe('useSkinEditor', () => {
     expect(faceColors()).toBe(1);
   });
 
-  it('shades each pixel once per stroke and skips transparent pixels', () => {
-    const { result } = renderHook(() => useSkinEditor());
+  it('shades each pixel once per stroke and skips transparent pixels', async () => {
+    const { result } = await renderEditor();
     act(() => result.current.setColorHex('#808080'));
     act(() => result.current.paintLine(8, 8, 8, 8));
     act(() => result.current.setTool(TOOLS.SHADE));
@@ -374,18 +403,18 @@ describe('useSkinEditor', () => {
       result.current.beginStroke();
       result.current.paintLine(8, 8, 9, 8);
     });
-    const once = pixelAt(lastCtx, 8, 8);
+    const once = pixelAt(docCtx, 8, 8);
     expect(once[0]).toBeLessThan(128);
     act(() => {
       result.current.paintLine(9, 8, 8, 8);
       result.current.commitStroke();
     });
-    expect(pixelAt(lastCtx, 8, 8)).toEqual(once);
-    expect(pixelAt(lastCtx, 9, 8)).toEqual([0, 0, 0, 0]);
+    expect(pixelAt(docCtx, 8, 8)).toEqual(once);
+    expect(pixelAt(docCtx, 9, 8)).toEqual([0, 0, 0, 0]);
   });
 
-  it('tracks recent and in-skin colors', () => {
-    const { result } = renderHook(() => useSkinEditor());
+  it('tracks recent and in-skin colors', async () => {
+    const { result } = await renderEditor();
     act(() => result.current.setColorHex('#ff0000'));
     act(() => {
       result.current.beginStroke();
@@ -396,8 +425,8 @@ describe('useSkinEditor', () => {
     expect(result.current.skinColors).toEqual(['#ff0000']);
   });
 
-  it('keeps the tool when picking with keepTool', () => {
-    const { result } = renderHook(() => useSkinEditor());
+  it('keeps the tool when picking with keepTool', async () => {
+    const { result } = await renderEditor();
     act(() => result.current.paintLine(8, 8, 8, 8));
     act(() => result.current.setTool(TOOLS.SHADE));
     act(() => {
@@ -411,47 +440,65 @@ describe('useSkinEditor', () => {
     [FILL_MODES.PART, 6 * 64],
     // Everything on the base layer is transparent, so it all matches
     [FILL_MODES.REPLACE, 384 + 352 + 4 * 224],
-  ])('fills by %s', (fillMode, expected) => {
-    const { result } = renderHook(() => useSkinEditor());
+  ])('fills by %s', async (fillMode, expected) => {
+    const { result } = await renderEditor();
     act(() => {
       result.current.setTool(TOOLS.BUCKET);
       result.current.updateOptions({ fillMode });
     });
     act(() => result.current.fillAt(8, 8));
-    const painted = lastCtx._data.filter((v, i) => i % 4 === 3 && v === 255);
+    const painted = docCtx._data.filter((v, i) => i % 4 === 3 && v === 255);
     expect(painted).toHaveLength(expected);
   });
 
-  it('reports painted parts and can undo removing all paint', async () => {
-    const { result } = renderHook(() => useSkinEditor());
-    await act(() => result.current.initFromUrl('data:source'));
-    expect(result.current.hasPaint).toBe(false);
+  const stroke = (result, x, y) =>
     act(() => {
       result.current.beginStroke();
-      result.current.paintLine(8, 8, 8, 8);
+      result.current.paintLine(x, y, x, y);
       result.current.commitStroke();
     });
-    expect(result.current.hasPaint).toBe(true);
-    expect(result.current.getChangedParts()).toEqual(['Head']);
 
+  it('commits each stroke to the project, for the parts it touched', async () => {
+    const { result } = await renderEditor();
+    expect(result.current.hasPaint).toBe(false);
+    stroke(result, 8, 8);
+    const { Head } = savedPaint(result);
+    expect(Object.keys(savedPaint(result))).toEqual(['Head']);
+    expect(Head.model).toBe(MODELS.CLASSIC);
+    expect(result.current.hasPaint).toBe(true);
+
+    stroke(result, 20, 20); // Body
+    expect(savedPaint(result).Head).toBe(Head);
+    expect(savedPaint(result).Body.url).not.toBe(Head.url);
+    expect(pixelAt(docCtx, 8, 8)[3]).toBe(255);
+    expect(pixelAt(docCtx, 20, 20)[3]).toBe(255);
+  });
+
+  it('drops the paint of a part once it matches its skin again', async () => {
+    const { result } = await renderEditor();
+    act(() => result.current.setActiveLayer(LAYERS.OUTER));
+    stroke(result, 40, 8); // Hat
+    expect(Object.keys(savedPaint(result))).toEqual(['Hat']);
+    act(() => result.current.setTool(TOOLS.ERASER));
+    stroke(result, 40, 8);
+    expect(savedPaint(result)).toEqual({});
+  });
+
+  it('can undo removing all paint', async () => {
+    const { result } = await renderEditor();
+    stroke(result, 8, 8);
+    stroke(result, 20, 20);
     act(() => result.current.resetPaint());
     expect(result.current.hasPaint).toBe(false);
-    expect(pixelAt(lastCtx, 8, 8)).toEqual([0, 0, 0, 0]);
+    expect(savedPaint(result)).toEqual({});
+    expect(pixelAt(docCtx, 8, 8)).toEqual([0, 0, 0, 0]);
     act(() => result.current.undo());
-    expect(pixelAt(lastCtx, 8, 8)[3]).toBe(255);
+    expect(pixelAt(docCtx, 8, 8)[3]).toBe(255);
+    expect(Object.keys(savedPaint(result))).toEqual(['Head', 'Body']);
   });
 
-  it('restores a draft as an undoable change', async () => {
-    const { result } = renderHook(() => useSkinEditor());
-    await act(() =>
-      result.current.initFromUrl('data:source', { draftUrl: 'data:draft' })
-    );
-    expect(result.current.canUndo).toBe(true);
-    expect(result.current.isDirty).toBe(true);
-  });
-
-  it('recolors with keepShading, keeping lightness differences', () => {
-    const { result } = renderHook(() => useSkinEditor());
+  it('recolors with keepShading, keeping lightness differences', async () => {
+    const { result } = await renderEditor();
     act(() => result.current.setColorHex('#808080'));
     act(() => result.current.paintLine(8, 8, 8, 8));
     act(() => result.current.setColorHex('#606060'));
@@ -462,22 +509,22 @@ describe('useSkinEditor', () => {
       result.current.updateOptions({ keepShading: true, fillTolerance: 20 });
     });
     act(() => result.current.fillAt(8, 8));
-    expect(pixelAt(lastCtx, 8, 8)).toEqual([192, 64, 64, 255]);
-    const darker = pixelAt(lastCtx, 9, 8);
+    expect(pixelAt(docCtx, 8, 8)).toEqual([192, 64, 64, 255]);
+    const darker = pixelAt(docCtx, 9, 8);
     expect(darker[0]).toBeLessThan(192);
     expect(darker[0]).toBeGreaterThan(darker[2]);
   });
 
-  it('stamps both sides when mirroring', () => {
-    const { result } = renderHook(() => useSkinEditor());
+  it('stamps both sides when mirroring', async () => {
+    const { result } = await renderEditor();
     act(() => {
       result.current.setTool(TOOLS.STAMP);
       result.current.updateOptions({ stamp: 'eye', mirror: true });
     });
     act(() => result.current.fillAt(9, 12));
-    expect(pixelAt(lastCtx, 9, 12)).toEqual([255, 255, 255, 255]);
-    expect(pixelAt(lastCtx, 14, 12)).toEqual([255, 255, 255, 255]);
-    expect(pixelAt(lastCtx, 13, 12)).toEqual(pixelAt(lastCtx, 10, 12));
+    expect(pixelAt(docCtx, 9, 12)).toEqual([255, 255, 255, 255]);
+    expect(pixelAt(docCtx, 14, 12)).toEqual([255, 255, 255, 255]);
+    expect(pixelAt(docCtx, 13, 12)).toEqual(pixelAt(docCtx, 10, 12));
   });
 
   describe('adjust', () => {
@@ -489,10 +536,10 @@ describe('useSkinEditor', () => {
         result.current.commitStroke();
       });
     };
-    const red = () => pixelAt(lastCtx, 8, 8)[0];
+    const red = () => pixelAt(docCtx, 8, 8)[0];
 
-    it('works from the starting pixels, as one undo step', () => {
-      const { result } = renderHook(() => useSkinEditor());
+    it('works from the starting pixels, as one undo step', async () => {
+      const { result } = await renderEditor();
       paintHead(result);
       act(() => result.current.adjust({ brightness: 10 }));
       const once = red();
@@ -507,18 +554,21 @@ describe('useSkinEditor', () => {
       expect(result.current.canUndo).toBe(true); // the pencil stroke
     });
 
-    it('leaves no history when the sliders return to neutral', () => {
-      const { result } = renderHook(() => useSkinEditor());
+    it('leaves no history when the sliders return to neutral', async () => {
+      const { result } = await renderEditor();
       paintHead(result);
       act(() => result.current.adjust({ brightness: 10 }));
       act(() => result.current.adjust({ brightness: 0 }));
+      act(() => result.current.adjust({ brightness: 20 }));
+      act(() => result.current.adjust({ brightness: 0 }));
+      expect(red()).toBe(128);
       act(() => result.current.undo());
       expect(result.current.canUndo).toBe(false);
       expect(red()).toBe(0);
     });
 
-    it('starts over after a change of part, and only touches that part', () => {
-      const { result } = renderHook(() => useSkinEditor());
+    it('starts over after a change of part, and only touches that part', async () => {
+      const { result } = await renderEditor();
       paintHead(result);
       act(() => result.current.adjust({ brightness: 10 }));
       const once = red();

@@ -1,12 +1,10 @@
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
-  detectModel,
   faceAtPixel,
   faceDepth,
   getFaces,
   mirrorPart,
   mirrorTexel,
-  MODELS,
   texelsOfFaces,
 } from '../constants/skinFaces';
 import {
@@ -14,7 +12,7 @@ import {
   LAYERS,
   OUTER_LAYER_PARTS,
 } from '../constants/skinLayers';
-import { skinTextureRegions } from '../constants/skinParts';
+import { skinParts, skinTextureRegions } from '../constants/skinParts';
 import { applyAdjustments, NEUTRAL_ADJUSTMENTS } from '../lib/adjustments';
 import { SHADE_STEPS, textureLevel, TEXTURES } from '../lib/brushTextures';
 import {
@@ -23,7 +21,6 @@ import {
   rgbToHsl,
   shadeColor,
 } from '../lib/colorShades';
-import { loadImage } from '../lib/loadImage';
 import {
   bresenhamLine,
   brushFootprint,
@@ -35,6 +32,7 @@ import {
   setPixel,
   TEXTURE_SIZE,
 } from '../lib/paintTools';
+import { diffParts } from '../lib/skinPixels';
 import { getStamp, STAMPS, stampTexels } from '../lib/stamps';
 
 export const TOOLS = {
@@ -60,7 +58,6 @@ export const MAX_TEXTURE_SPREAD = 0.3;
 
 const SIZED_TOOLS = [TOOLS.PENCIL, TOOLS.ERASER, TOOLS.SHADE];
 const COLOR_TOOLS = [TOOLS.PENCIL, TOOLS.BUCKET, TOOLS.STAMP];
-const HISTORY_LIMIT = 64;
 const RECENT_LIMIT = 8;
 const TRANSPARENT = [0, 0, 0, 0];
 
@@ -81,32 +78,31 @@ const DEFAULT_OPTIONS = {
   hiddenParts: [], // skinview3d body part names hidden in the 3D view
 };
 
-// Parts whose texture region differs between two full-skin ImageData.
-const diffParts = (a, b) =>
-  Object.entries(skinTextureRegions)
-    .filter(([, { left, top, width, height }]) => {
-      for (let y = top; y < top + height; y++) {
-        const start = (y * TEXTURE_SIZE + left) * 4;
-        for (let i = start; i < start + width * 4; i++) {
-          if (a.data[i] !== b.data[i]) return true;
-        }
-      }
-      return false;
-    })
-    .map(([part]) => part);
-
-// Owns the offscreen 64x64 "document canvas" that is the single source of
-// truth for the skin editor. Both the 2D grid view and the 3D viewport render
-// from it; `version` increments on every visible mutation so they know to
-// refresh. History snapshots are full-frame ImageData (64x64 = 16 KB each).
-export const useSkinEditor = () => {
+// The skin editor's tools, painting on an offscreen 64x64 canvas. Both the 2D
+// grid view and the 3D viewport render from it; `version` increments on every
+// visible mutation so they know to refresh.
+//
+// The canvas only holds work of its own during a stroke. Finishing one passes
+// it to `onCommit` (see commitPaint in useProject), and the canvas is redrawn
+// whenever `skin`, the merged skin, changes. `original` is the same skin without
+// paint. Undo and redo belong to the project.
+export const useSkinEditor = ({
+  skin,
+  original,
+  onCommit,
+  canUndo,
+  canRedo,
+  onUndo,
+  onRedo,
+}) => {
+  const { model } = skin;
   const canvasRef = useRef(null);
   const ctxRef = useRef(null);
   const strokeSnapshotRef = useRef(null);
   const originalRef = useRef(null); // the skin without any paint
-  const pastRef = useRef([]);
-  const futureRef = useRef([]);
-  const adjustBaseRef = useRef(null); // document before the open adjustment
+  // While the adjust sliders are in use: the pixels they started on, and
+  // whether they have added an undo step
+  const adjustmentRef = useRef(null);
   const lastColorToolRef = useRef(TOOLS.PENCIL);
 
   const [tool, setToolState] = useState(TOOLS.PENCIL);
@@ -115,13 +111,11 @@ export const useSkinEditor = () => {
   const [options, setOptions] = useState(DEFAULT_OPTIONS);
   const [adjustPart, setAdjustPartState] = useState(null); // null = all
   const [adjustments, setAdjustments] = useState(NEUTRAL_ADJUSTMENTS);
-  const [model, setModel] = useState(MODELS.CLASSIC);
   const [hover, setHoverState] = useState(null);
   const [recentColors, setRecentColors] = useState([]);
   const [skinColors, setSkinColors] = useState([]);
   const [hasPaint, setHasPaint] = useState(false);
   const [version, setVersion] = useState(0);
-  const [revision, setRevision] = useState(0);
 
   const getCanvas = useCallback(() => {
     if (!canvasRef.current) {
@@ -147,18 +141,40 @@ export const useSkinEditor = () => {
 
   const bumpVersion = useCallback(() => setVersion((v) => v + 1), []);
 
-  // Refreshes everything derived from the document once a change is final.
-  // Unlike `version`, `revision` does not move during a stroke.
-  const settle = useCallback(() => {
-    const imageData = readDocument();
+  // Redraws the document, and everything derived from it, from the project
+  useLayoutEffect(() => {
+    const draw = ({ pixels }) => {
+      getCtx().putImageData(
+        new ImageData(pixels, TEXTURE_SIZE, TEXTURE_SIZE),
+        0,
+        0
+      );
+      return readDocument();
+    };
+    originalRef.current = draw(original);
+    const imageData = draw(skin);
     setSkinColors(extractPalette(imageData).map(rgbaToHex));
-    setHasPaint(
-      originalRef.current !== null &&
-        diffParts(imageData, originalRef.current).length > 0
-    );
-    setRevision((r) => r + 1);
+    setHasPaint(diffParts(imageData.data, originalRef.current.data).length > 0);
     bumpVersion();
-  }, [readDocument, bumpVersion]);
+  }, [skin, original, getCtx, readDocument, bumpVersion]);
+
+  // Passes the document to the project. `parts` are the ones that were edited.
+  const commit = useCallback(
+    (parts, options) => {
+      const { data } = readDocument();
+      onCommit(
+        {
+          url: getCanvas().toDataURL('image/png'),
+          pixels: data,
+          model,
+          parts,
+          changedParts: diffParts(data, originalRef.current.data),
+        },
+        options
+      );
+    },
+    [getCanvas, model, onCommit, readDocument]
+  );
 
   const setTool = useCallback((next) => {
     if (COLOR_TOOLS.includes(next)) lastColorToolRef.current = next;
@@ -167,7 +183,7 @@ export const useSkinEditor = () => {
 
   // Keeps the adjusted pixels and returns the sliders to neutral.
   const endAdjustment = useCallback(() => {
-    adjustBaseRef.current = null;
+    adjustmentRef.current = null;
     setAdjustments(NEUTRAL_ADJUSTMENTS);
   }, []);
 
@@ -194,46 +210,6 @@ export const useSkinEditor = () => {
       setOptions((current) => ({ ...current, ...changes }));
     },
     [endAdjustment]
-  );
-
-  // Loads `skinUrl` as the starting document. `originalUrl` is the same skin
-  // without paint (what resetPaint returns to). `draftUrl` restores unsaved
-  // work as a single undoable step. `model` is the arm width, detected if not
-  // given.
-  const initFromUrl = useCallback(
-    async (
-      skinUrl,
-      { originalUrl = skinUrl, draftUrl = null, model: armModel = null } = {}
-    ) => {
-      const [original, skin, draft] = await Promise.all(
-        [originalUrl, skinUrl, draftUrl].map((url) => url && loadImage(url))
-      );
-      if (
-        skin.width !== TEXTURE_SIZE ||
-        (skin.height !== TEXTURE_SIZE && skin.height !== TEXTURE_SIZE / 2)
-      ) {
-        console.warn(
-          `Skin editor expected a 64x64 skin, got ${skin.width}x${skin.height}`
-        );
-      }
-      const ctx = getCtx();
-      const draw = (img) => {
-        ctx.clearRect(0, 0, TEXTURE_SIZE, TEXTURE_SIZE);
-        ctx.drawImage(img, 0, 0);
-        return readDocument();
-      };
-      originalRef.current = draw(original);
-      const start = draw(skin);
-      if (draft) draw(draft);
-      pastRef.current = draft ? [start] : [];
-      futureRef.current = [];
-      strokeSnapshotRef.current = null;
-      endAdjustment();
-      // Fixed for the session so painting can never flip the arm width
-      setModel(armModel ?? detectModel(start));
-      settle();
-    },
-    [endAdjustment, getCtx, readDocument, settle]
   );
 
   // Minecraft renders the base layer opaque, so erased base pixels turn black
@@ -458,17 +434,12 @@ export const useSkinEditor = () => {
     const snapshot = strokeSnapshotRef.current;
     strokeSnapshotRef.current = null;
     if (!snapshot) return false;
-    const current = readDocument();
-    if (current.data.every((value, i) => value === snapshot.data[i])) {
-      return false;
-    }
-    pastRef.current.push(snapshot);
-    if (pastRef.current.length > HISTORY_LIMIT) pastRef.current.shift();
-    futureRef.current = [];
+    const parts = diffParts(readDocument().data, snapshot.data);
+    if (parts.length === 0) return false;
     endAdjustment();
-    settle();
+    commit(parts);
     return true;
-  }, [endAdjustment, readDocument, settle]);
+  }, [commit, endAdjustment, readDocument]);
 
   const commitStroke = useCallback(() => {
     if (!commitSnapshot() || !COLOR_TOOLS.includes(tool)) return;
@@ -477,13 +448,13 @@ export const useSkinEditor = () => {
     );
   }, [commitSnapshot, tool, colorHex]);
 
-  // Removes all paint, including paint saved in earlier sessions. Undoable.
+  // Removes the paint from every part. Undoable.
   const resetPaint = useCallback(() => {
-    if (!originalRef.current || strokeSnapshotRef.current) return;
-    beginStroke();
+    if (strokeSnapshotRef.current) return;
+    endAdjustment();
     getCtx().putImageData(originalRef.current, 0, 0);
-    commitSnapshot();
-  }, [beginStroke, commitSnapshot, getCtx]);
+    commit(skinParts);
+  }, [commit, endAdjustment, getCtx]);
 
   // Changes the adjustment sliders and reapplies them from the pixels they
   // started on. Everything until the next stroke, undo, or change of part
@@ -493,8 +464,8 @@ export const useSkinEditor = () => {
       if (strokeSnapshotRef.current) return;
       const values = { ...adjustments, ...changes };
       setAdjustments(values);
-      const base = adjustBaseRef.current ?? readDocument();
-      adjustBaseRef.current = base;
+      adjustmentRef.current ??= { base: readDocument(), isRecorded: false };
+      const { base, isRecorded } = adjustmentRef.current;
 
       const layerParts =
         activeLayer === LAYERS.INNER ? INNER_LAYER_PARTS : OUTER_LAYER_PARTS;
@@ -512,32 +483,22 @@ export const useSkinEditor = () => {
       });
       getCtx().putImageData(output, 0, 0);
 
-      const isRecorded = pastRef.current.at(-1) === base;
-      const isChanged = output.data.some((v, i) => v !== base.data[i]);
-      if (isChanged && !isRecorded) {
-        pastRef.current.push(base);
-        if (pastRef.current.length > HISTORY_LIMIT) pastRef.current.shift();
-        futureRef.current = [];
-      } else if (!isChanged && isRecorded) {
-        pastRef.current.pop();
-      }
-      settle();
+      // Back at neutral there is nothing to commit, which removes the step
+      const parts = diffParts(readDocument().data, base.data);
+      if (parts.length === 0 && !isRecorded) return;
+      adjustmentRef.current.isRecorded = parts.length > 0;
+      commit(parts, { replace: isRecorded });
     },
     [
       activeLayer,
       adjustPart,
       adjustments,
+      commit,
       getCtx,
       model,
       options.mirror,
       readDocument,
-      settle,
     ]
-  );
-
-  const getChangedParts = useCallback(
-    () => diffParts(readDocument(), originalRef.current),
-    [readDocument]
   );
 
   const isStrokeActive = useCallback(
@@ -545,31 +506,17 @@ export const useSkinEditor = () => {
     []
   );
 
-  // Moves one step between the history stacks. Ignored mid-stroke, where it
-  // would leave the stroke's snapshot out of step with the history.
+  // Ignored mid-stroke, where the stroke would be mixed into another state
   const stepHistory = useCallback(
-    (from, to) => {
-      if (from.current.length === 0 || isStrokeActive()) return;
-      to.current.push(readDocument());
-      getCtx().putImageData(from.current.pop(), 0, 0);
+    (step) => {
+      if (isStrokeActive()) return;
       endAdjustment();
-      settle();
+      step();
     },
-    [endAdjustment, getCtx, isStrokeActive, readDocument, settle]
+    [endAdjustment, isStrokeActive]
   );
-  const undo = useCallback(
-    () => stepHistory(pastRef, futureRef),
-    [stepHistory]
-  );
-  const redo = useCallback(
-    () => stepHistory(futureRef, pastRef),
-    [stepHistory]
-  );
-
-  const toDataURL = useCallback(
-    () => getCanvas().toDataURL('image/png'),
-    [getCanvas]
-  );
+  const undo = useCallback(() => stepHistory(onUndo), [stepHistory, onUndo]);
+  const redo = useCallback(() => stepHistory(onRedo), [stepHistory, onRedo]);
 
   // Texel under the pointer in either view, or null.
   const setHover = useCallback((next) => {
@@ -610,13 +557,9 @@ export const useSkinEditor = () => {
   return {
     // document
     getDocumentCanvas: getCanvas,
-    initFromUrl,
-    toDataURL,
     renderTo,
-    getChangedParts,
     hasPaint,
     version,
-    revision,
     model,
     // tool state
     tool,
@@ -647,8 +590,7 @@ export const useSkinEditor = () => {
     // history
     undo,
     redo,
-    canUndo: pastRef.current.length > 0,
-    canRedo: futureRef.current.length > 0,
-    isDirty: pastRef.current.length > 0 || futureRef.current.length > 0,
+    canUndo,
+    canRedo,
   };
 };
