@@ -9,6 +9,7 @@ import {
   TOUCH,
   Vector2,
 } from 'three';
+import mirrorIcon from '../../assets/optimized/mirror.png';
 import { faceAtPixel } from '../../constants/skinFaces';
 import { TEXTURE_SIZE, uvToTexel } from '../../lib/paintTools';
 import PartVisibility, { BODY_PART_IDS } from './PartVisibility';
@@ -277,6 +278,15 @@ const PaintViewport3D = ({ editor }) => {
         onPointerLeave={() => editorRef.current.setHover(null)}
         onContextMenu={(e) => e.preventDefault()}
       />
+      {editor.options.mirror && (
+        <img
+          src={mirrorIcon}
+          alt="Mirroring is on"
+          title="Mirroring is on (M to turn off)"
+          className="absolute left-2 top-2 h-8 w-8"
+          style={{ imageRendering: 'pixelated' }}
+        />
+      )}
       <div className="absolute right-2 top-2">
         <PartVisibility
           hiddenParts={hiddenParts}
@@ -302,6 +312,7 @@ PaintViewport3D.propTypes = {
     activeLayer: PropTypes.string.isRequired,
     options: PropTypes.shape({
       hiddenParts: PropTypes.arrayOf(PropTypes.string).isRequired,
+      mirror: PropTypes.bool.isRequired,
     }).isRequired,
     updateOptions: PropTypes.func.isRequired,
     tool: PropTypes.string.isRequired,

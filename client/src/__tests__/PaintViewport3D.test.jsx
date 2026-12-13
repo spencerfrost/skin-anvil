@@ -96,7 +96,7 @@ const makeEditor = () => ({
   version: 0,
   tool: 'pencil',
   activeLayer: 'inner',
-  options: { hiddenParts: [] },
+  options: { hiddenParts: [], mirror: false },
   updateOptions: vi.fn(),
   beginStroke: vi.fn(),
   commitStroke: vi.fn(),
@@ -321,8 +321,25 @@ describe('PaintViewport3D', () => {
     expect(setOuterLayerVisible).toHaveBeenLastCalledWith(true);
   });
 
+  it('shows a badge only while mirroring is on', () => {
+    const editor = makeEditor();
+    const { rerender, queryByAltText, getByAltText } = render(
+      <PaintViewport3D editor={editor} />
+    );
+    expect(queryByAltText('Mirroring is on')).toBeNull();
+    rerender(
+      <PaintViewport3D
+        editor={{ ...editor, options: { ...editor.options, mirror: true } }}
+      />
+    );
+    expect(getByAltText('Mirroring is on')).toBeInTheDocument();
+  });
+
   it('hides parts from view and from raycasts', () => {
-    const editor = { ...makeEditor(), options: { hiddenParts: ['leftArm'] } };
+    const editor = {
+      ...makeEditor(),
+      options: { hiddenParts: ['leftArm'], mirror: false },
+    };
     const { container } = render(<PaintViewport3D editor={editor} />);
     const { leftArm, head } = viewers[0].playerObject.skin;
     expect(leftArm.visible).toBe(false);
