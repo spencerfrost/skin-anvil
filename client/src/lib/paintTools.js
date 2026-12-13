@@ -56,10 +56,16 @@ export const setPixel = (imageData, x, y, [r, g, b, a]) => {
   data[i + 3] = a;
 };
 
-// Collects the 4-connected region around (x, y) whose colours are within
-// `tolerance` (0-255, per channel) of the seed pixel, bounded to `bounds`
-// ({left, top, width, height}) and to texels accepted by `isInside`. Fully
-// transparent pixels only ever match each other. Does not mutate imageData.
+// Whether two RGBA colors are within `tolerance` (0-255, per channel). Fully
+// transparent colors only ever match each other.
+export const colorsMatch = (a, b, tolerance) =>
+  a[3] === 0 || b[3] === 0
+    ? a[3] === b[3]
+    : a.every((c, n) => Math.abs(c - b[n]) <= tolerance);
+
+// Collects the 4-connected region around (x, y) whose colors match the
+// seed pixel within `tolerance`, bounded to `bounds` ({left, top, width,
+// height}) and to texels accepted by `isInside`. Does not mutate imageData.
 export const floodRegion = (
   imageData,
   x,
@@ -71,11 +77,8 @@ export const floodRegion = (
   const { left, top, width, height } = bounds;
   const inBounds = (px, py) =>
     px >= left && px < left + width && py >= top && py < top + height;
-  const matches = (px, py) => {
-    const pixel = getPixel(imageData, px, py);
-    if (pixel[3] === 0 || target[3] === 0) return pixel[3] === target[3];
-    return pixel.every((c, n) => Math.abs(c - target[n]) <= tolerance);
-  };
+  const matches = (px, py) =>
+    colorsMatch(getPixel(imageData, px, py), target, tolerance);
 
   const region = [];
   const visited = new Set();

@@ -18,7 +18,16 @@ vi.mock('skinview3d', () => ({
       this.cameraLight = { intensity: 0 };
       this.controls = { mouseButtons: {}, touches: {} };
       this.playerObject = {
-        skin: { map: null, setOuterLayerVisible: vi.fn() },
+        skin: {
+          map: null,
+          setOuterLayerVisible: vi.fn(),
+          head: { visible: true },
+          body: { visible: true },
+          rightArm: { visible: true },
+          leftArm: { visible: true },
+          rightLeg: { visible: true },
+          leftLeg: { visible: true },
+        },
       };
       this.loadSkin = vi.fn();
       this.setSize = vi.fn();
@@ -31,6 +40,7 @@ vi.mock('skinview3d', () => ({
 // ---- three mock ------------------------------------------------------------
 // Scripted intersections for the next raycasts; tests assign to it.
 let mockHits = [];
+let raycastTargets = [];
 
 vi.mock('three', () => ({
   CanvasTexture: class {
@@ -45,7 +55,8 @@ vi.mock('three', () => ({
       this.ray = { direction: { x: 0, y: 0, z: -1 } };
     }
     setFromCamera() {}
-    intersectObject() {
+    intersectObjects(objects) {
+      raycastTargets = objects;
       return mockHits;
     }
   },
@@ -85,6 +96,8 @@ const makeEditor = () => ({
   version: 0,
   tool: 'pencil',
   activeLayer: 'inner',
+  options: { hiddenParts: [] },
+  updateOptions: vi.fn(),
   beginStroke: vi.fn(),
   commitStroke: vi.fn(),
   paintLine: vi.fn(),
@@ -306,5 +319,33 @@ describe('PaintViewport3D', () => {
 
     rerender(<PaintViewport3D editor={{ ...editor, activeLayer: 'outer' }} />);
     expect(setOuterLayerVisible).toHaveBeenLastCalledWith(true);
+  });
+
+  it('hides parts from view and from raycasts', () => {
+    const editor = { ...makeEditor(), options: { hiddenParts: ['leftArm'] } };
+    const { container } = render(<PaintViewport3D editor={editor} />);
+    const { leftArm, head } = viewers[0].playerObject.skin;
+    expect(leftArm.visible).toBe(false);
+    expect(head.visible).toBe(true);
+
+    firePointer(getCanvas(container), 'pointermove', {
+      clientX: 50,
+      clientY: 50,
+    });
+    expect(raycastTargets).toHaveLength(5);
+    expect(raycastTargets).not.toContain(leftArm);
+  });
+
+  it('toggles and isolates parts from the mannequin', () => {
+    const editor = makeEditor();
+    const { getByLabelText } = render(<PaintViewport3D editor={editor} />);
+    fireEvent.click(getByLabelText('Show head'));
+    expect(editor.updateOptions).toHaveBeenLastCalledWith({
+      hiddenParts: ['head'],
+    });
+    fireEvent.click(getByLabelText('Show head'), { shiftKey: true });
+    const [{ hiddenParts }] = editor.updateOptions.mock.lastCall;
+    expect(hiddenParts).toHaveLength(5);
+    expect(hiddenParts).not.toContain('head');
   });
 });

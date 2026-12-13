@@ -54,8 +54,17 @@ const applyShortcut = (editor, key) => {
 
 // Near-fullscreen paint editor. Initializes its document canvas from
 // `skinUrl`, lets the user paint in 3D and 2D, and returns the edited PNG
-// data URL via onSave. Everything happens client-side on the document canvas.
-const SkinEditorModal = ({ skinUrl, onSave, onCancel }) => {
+// data URL via onSave, along with the parts that differ from `originalUrl` (the
+// skin without paint). Unsaved work is reported through onDraftChange (null
+// when there is none) and can be handed back as `draftUrl`.
+const SkinEditorModal = ({
+  skinUrl,
+  originalUrl,
+  draftUrl,
+  onSave,
+  onCancel,
+  onDraftChange,
+}) => {
   const editor = useSkinEditor();
   const [status, setStatus] = useState('loading'); // loading | ready | error
   const containerRef = useRef(null);
@@ -63,19 +72,33 @@ const SkinEditorModal = ({ skinUrl, onSave, onCancel }) => {
   const editorRef = useRef(editor);
   editorRef.current = editor;
 
-  const { initFromUrl, isDirty, undo, redo, toDataURL } = editor;
+  const {
+    initFromUrl,
+    isDirty,
+    canUndo,
+    revision,
+    undo,
+    redo,
+    toDataURL,
+    getChangedParts,
+  } = editor;
 
   useEffect(() => {
     let cancelled = false;
-    initFromUrl(skinUrl)
+    initFromUrl(skinUrl, { originalUrl, draftUrl })
       .then(() => !cancelled && setStatus('ready'))
       .catch(() => !cancelled && setStatus('error'));
     return () => {
       cancelled = true;
     };
-    // The editor snapshots skinUrl on open; later merges don't re-init it.
+    // The editor snapshots its URLs on open; later merges don't re-init it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initFromUrl]);
+
+  // Autosave after every stroke, undo, and redo
+  useEffect(() => {
+    if (status === 'ready') onDraftChange(canUndo ? toDataURL() : null);
+  }, [status, revision, canUndo, toDataURL, onDraftChange]);
 
   const handleCancel = useCallback(() => {
     if (isDirty && !window.confirm(DISCARD_MESSAGE)) return;
@@ -83,8 +106,8 @@ const SkinEditorModal = ({ skinUrl, onSave, onCancel }) => {
   }, [isDirty, onCancel]);
 
   const handleSave = useCallback(() => {
-    onSave(toDataURL());
-  }, [onSave, toDataURL]);
+    onSave(toDataURL(), getChangedParts());
+  }, [onSave, toDataURL, getChangedParts]);
 
   // Escape to cancel, Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y for history, plus the
   // single-key tool shortcuts.
@@ -228,8 +251,11 @@ const SkinEditorModal = ({ skinUrl, onSave, onCancel }) => {
 
 SkinEditorModal.propTypes = {
   skinUrl: PropTypes.string.isRequired,
+  originalUrl: PropTypes.string.isRequired,
+  draftUrl: PropTypes.string,
   onSave: PropTypes.func.isRequired,
   onCancel: PropTypes.func.isRequired,
+  onDraftChange: PropTypes.func.isRequired,
 };
 
 export default SkinEditorModal;

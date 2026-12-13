@@ -1,4 +1,4 @@
-import { FlipHorizontal2, Redo2, Undo2 } from 'lucide-react';
+import { FlipHorizontal2, Redo2, RotateCcw, Undo2 } from 'lucide-react';
 import PropTypes from 'prop-types';
 import { LAYERS } from '../../constants/skinLayers';
 import { cn } from '../../lib/utils';
@@ -73,6 +73,15 @@ const EditorToolbar = ({ editor, onSave }) => {
         >
           <Redo2 className="h-4 w-4" />
         </Button>
+        <Button
+          size="icon-lg"
+          title="Remove all paint (can be undone)"
+          aria-label="Remove all paint"
+          disabled={!editor.hasPaint}
+          onClick={editor.resetPaint}
+        >
+          <RotateCcw className="h-4 w-4" />
+        </Button>
       </div>
 
       <Button size="sm" className="w-auto" onClick={onSave}>
@@ -92,6 +101,8 @@ EditorToolbar.propTypes = {
     canRedo: PropTypes.bool.isRequired,
     undo: PropTypes.func.isRequired,
     redo: PropTypes.func.isRequired,
+    hasPaint: PropTypes.bool.isRequired,
+    resetPaint: PropTypes.func.isRequired,
   }).isRequired,
   onSave: PropTypes.func.isRequired,
 };

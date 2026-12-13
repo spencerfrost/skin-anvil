@@ -2,6 +2,7 @@ import { useCallback, useMemo, useRef, useState } from 'react';
 import {
   detectModel,
   faceAtPixel,
+  getFaces,
   mirrorTexel,
   MODELS,
 } from '../constants/skinFaces';
@@ -12,6 +13,7 @@ import { buildShadeRamp, extractPalette, shadeColor } from '../lib/colorShades';
 import {
   bresenhamLine,
   brushFootprint,
+  colorsMatch,
   floodRegion,
   getPixel,
   hexToRgba,
@@ -26,6 +28,13 @@ export const TOOLS = {
   BUCKET: 'bucket',
   SHADE: 'shade',
   EYEDROPPER: 'eyedropper',
+};
+
+export const FILL_MODES = {
+  AREA: 'area', // connected matching pixels within the part
+  FACE: 'face',
+  PART: 'part',
+  REPLACE: 'replace', // every matching pixel on the layer
 };
 
 export const MAX_BRUSH_SIZE = 3;
@@ -49,7 +58,40 @@ const DEFAULT_OPTIONS = {
   shadeDirection: 'darken', // 'darken' | 'lighten'
   shadeStrength: 8,
   fillTolerance: 10,
+  fillMode: FILL_MODES.AREA,
+  hiddenParts: [], // skinview3d body part names hidden in the 3D view
 };
+
+const loadImage = (url) =>
+  new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () =>
+      reject(new Error('Failed to load skin into the editor'));
+    img.src = url;
+  });
+
+const texelsOfFaces = (faces) =>
+  faces.flatMap(({ left, top, width, height }) =>
+    Array.from({ length: width * height }, (_, i) => ({
+      x: left + (i % width),
+      y: top + Math.floor(i / width),
+    }))
+  );
+
+// Parts whose texture region differs between two full-skin ImageData.
+const diffParts = (a, b) =>
+  Object.entries(skinTextureRegions)
+    .filter(([, { left, top, width, height }]) => {
+      for (let y = top; y < top + height; y++) {
+        const start = (y * TEXTURE_SIZE + left) * 4;
+        for (let i = start; i < start + width * 4; i++) {
+          if (a.data[i] !== b.data[i]) return true;
+        }
+      }
+      return false;
+    })
+    .map(([part]) => part);
 
 // Owns the offscreen 64x64 "document canvas" that is the single source of
 // truth for the skin editor. Both the 2D grid view and the 3D viewport render
@@ -59,6 +101,7 @@ export const useSkinEditor = () => {
   const canvasRef = useRef(null);
   const ctxRef = useRef(null);
   const strokeSnapshotRef = useRef(null);
+  const originalRef = useRef(null); // the skin without any paint
   const pastRef = useRef([]);
   const futureRef = useRef([]);
   const lastColorToolRef = useRef(TOOLS.PENCIL);
@@ -71,7 +114,9 @@ export const useSkinEditor = () => {
   const [hover, setHoverState] = useState(null);
   const [recentColors, setRecentColors] = useState([]);
   const [skinColors, setSkinColors] = useState([]);
+  const [hasPaint, setHasPaint] = useState(false);
   const [version, setVersion] = useState(0);
+  const [revision, setRevision] = useState(0);
 
   const getCanvas = useCallback(() => {
     if (!canvasRef.current) {
@@ -97,10 +142,18 @@ export const useSkinEditor = () => {
 
   const bumpVersion = useCallback(() => setVersion((v) => v + 1), []);
 
-  const refreshSkinColors = useCallback(
-    () => setSkinColors(extractPalette(readDocument()).map(rgbaToHex)),
-    [readDocument]
-  );
+  // Refreshes everything derived from the document once a change is final.
+  // Unlike `version`, `revision` does not move during a stroke.
+  const settle = useCallback(() => {
+    const imageData = readDocument();
+    setSkinColors(extractPalette(imageData).map(rgbaToHex));
+    setHasPaint(
+      originalRef.current !== null &&
+        diffParts(imageData, originalRef.current).length > 0
+    );
+    setRevision((r) => r + 1);
+    bumpVersion();
+  }, [readDocument, bumpVersion]);
 
   const setTool = useCallback((next) => {
     if (COLOR_TOOLS.includes(next)) lastColorToolRef.current = next;
@@ -112,56 +165,106 @@ export const useSkinEditor = () => {
     []
   );
 
+  // Loads `skinUrl` as the starting document. `originalUrl` is the same skin
+  // without paint (what resetPaint returns to). `draftUrl` restores unsaved
+  // work as a single undoable step.
   const initFromUrl = useCallback(
-    (dataUrl) =>
-      new Promise((resolve, reject) => {
-        const img = new Image();
-        img.onload = () => {
-          if (
-            img.width !== TEXTURE_SIZE ||
-            (img.height !== TEXTURE_SIZE && img.height !== TEXTURE_SIZE / 2)
-          ) {
-            console.warn(
-              `Skin editor expected a 64x64 skin, got ${img.width}x${img.height}`
-            );
-          }
-          const ctx = getCtx();
-          ctx.clearRect(0, 0, TEXTURE_SIZE, TEXTURE_SIZE);
-          ctx.drawImage(img, 0, 0);
-          pastRef.current = [];
-          futureRef.current = [];
-          strokeSnapshotRef.current = null;
-          // Fixed for the session so painting can never flip the arm width
-          setModel(detectModel(readDocument()));
-          refreshSkinColors();
-          bumpVersion();
-          resolve();
-        };
-        img.onerror = () =>
-          reject(new Error('Failed to load skin into the editor'));
-        img.src = dataUrl;
-      }),
-    [getCtx, readDocument, refreshSkinColors, bumpVersion]
+    async (skinUrl, { originalUrl = skinUrl, draftUrl = null } = {}) => {
+      const [original, skin, draft] = await Promise.all(
+        [originalUrl, skinUrl, draftUrl].map((url) => url && loadImage(url))
+      );
+      if (
+        skin.width !== TEXTURE_SIZE ||
+        (skin.height !== TEXTURE_SIZE && skin.height !== TEXTURE_SIZE / 2)
+      ) {
+        console.warn(
+          `Skin editor expected a 64x64 skin, got ${skin.width}x${skin.height}`
+        );
+      }
+      const ctx = getCtx();
+      const draw = (img) => {
+        ctx.clearRect(0, 0, TEXTURE_SIZE, TEXTURE_SIZE);
+        ctx.drawImage(img, 0, 0);
+        return readDocument();
+      };
+      originalRef.current = draw(original);
+      const start = draw(skin);
+      if (draft) draw(draft);
+      pastRef.current = draft ? [start] : [];
+      futureRef.current = [];
+      strokeSnapshotRef.current = null;
+      // Fixed for the session so painting can never flip the arm width
+      setModel(detectModel(start));
+      settle();
+    },
+    [getCtx, readDocument, settle]
   );
 
   // Minecraft renders the base layer opaque, so erased base pixels turn black
   // in game (and can make viewers misread classic arms as slim).
   const isEraserBlocked = tool === TOOLS.ERASER && activeLayer === LAYERS.INNER;
 
-  // Texels the current tool affects at (x, y): the brush square clipped to the
-  // face under its centre, plus its mirror image.
+  const withMirror = useCallback(
+    (texels) =>
+      options.mirror
+        ? [...texels, ...texels.map((t) => mirrorTexel(t.x, t.y, model))]
+        : texels,
+    [model, options.mirror]
+  );
+
+  // Texels the current tool affects at (x, y), mirror image included.
   const getFootprint = useCallback(
     (x, y) => {
       const face = faceAtPixel(x, y, model);
       if (!face || face.layer !== activeLayer || isEraserBlocked) return [];
-      const size = SIZED_TOOLS.includes(tool) ? options.brushSize : 1;
-      const texels = brushFootprint(x, y, size).filter(
-        (t) => faceAtPixel(t.x, t.y, model) === face
+      if (tool === TOOLS.EYEDROPPER) return [{ x, y }];
+
+      if (SIZED_TOOLS.includes(tool)) {
+        // Clip the brush square to the face under its centre
+        return withMirror(
+          brushFootprint(x, y, options.brushSize).filter(
+            (t) => faceAtPixel(t.x, t.y, model) === face
+          )
+        );
+      }
+
+      if (options.fillMode === FILL_MODES.FACE) {
+        return withMirror(texelsOfFaces([face]));
+      }
+      if (options.fillMode === FILL_MODES.PART) {
+        return withMirror(
+          texelsOfFaces(getFaces(model).filter((f) => f.part === face.part))
+        );
+      }
+      const imageData = readDocument();
+      const tolerance = (options.fillTolerance / 100) * 255;
+      if (options.fillMode === FILL_MODES.REPLACE) {
+        const target = getPixel(imageData, x, y);
+        // Already covers both sides of the body, so mirroring doesn't apply
+        return texelsOfFaces(
+          getFaces(model).filter((f) => f.layer === activeLayer)
+        ).filter((t) =>
+          colorsMatch(getPixel(imageData, t.x, t.y), target, tolerance)
+        );
+      }
+      return withMirror(
+        floodRegion(imageData, x, y, skinTextureRegions[face.part], {
+          tolerance,
+          isInside: (px, py) => faceAtPixel(px, py, model) !== null,
+        })
       );
-      if (!options.mirror || tool === TOOLS.EYEDROPPER) return texels;
-      return [...texels, ...texels.map((t) => mirrorTexel(t.x, t.y, model))];
     },
-    [activeLayer, isEraserBlocked, model, options, tool]
+    [
+      activeLayer,
+      isEraserBlocked,
+      model,
+      options.brushSize,
+      options.fillMode,
+      options.fillTolerance,
+      readDocument,
+      tool,
+      withMirror,
+    ]
   );
 
   const shadeRamp = useMemo(
@@ -235,26 +338,8 @@ export const useSkinEditor = () => {
   );
 
   const fillAt = useCallback(
-    (x, y) => {
-      const face = faceAtPixel(x, y, model);
-      if (!face || face.layer !== activeLayer) return;
-      const region = floodRegion(
-        readDocument(),
-        x,
-        y,
-        skinTextureRegions[face.part],
-        {
-          tolerance: (options.fillTolerance / 100) * 255,
-          isInside: (px, py) => faceAtPixel(px, py, model) !== null,
-        }
-      );
-      applyToTexels(
-        options.mirror
-          ? [...region, ...region.map((t) => mirrorTexel(t.x, t.y, model))]
-          : region
-      );
-    },
-    [activeLayer, applyToTexels, model, options, readDocument]
+    (x, y) => applyToTexels(getFootprint(x, y)),
+    [applyToTexels, getFootprint]
   );
 
   // Reads the pixel under (x, y); on an opaque pixel adopts its color and
@@ -276,26 +361,41 @@ export const useSkinEditor = () => {
     strokeSnapshotRef.current = readDocument();
   }, [readDocument]);
 
-  const commitStroke = useCallback(() => {
+  // Ends a stroke. Returns whether it changed anything.
+  const commitSnapshot = useCallback(() => {
     const snapshot = strokeSnapshotRef.current;
     strokeSnapshotRef.current = null;
-    if (!snapshot) return;
+    if (!snapshot) return false;
     const current = readDocument();
-    if (current.data.every((value, i) => value === snapshot.data[i])) return;
+    if (current.data.every((value, i) => value === snapshot.data[i])) {
+      return false;
+    }
     pastRef.current.push(snapshot);
     if (pastRef.current.length > HISTORY_LIMIT) pastRef.current.shift();
     futureRef.current = [];
-    if (COLOR_TOOLS.includes(tool)) {
-      setRecentColors((recent) =>
-        [colorHex, ...recent.filter((c) => c !== colorHex)].slice(
-          0,
-          RECENT_LIMIT
-        )
-      );
-    }
-    refreshSkinColors();
-    bumpVersion();
-  }, [readDocument, refreshSkinColors, bumpVersion, tool, colorHex]);
+    settle();
+    return true;
+  }, [readDocument, settle]);
+
+  const commitStroke = useCallback(() => {
+    if (!commitSnapshot() || !COLOR_TOOLS.includes(tool)) return;
+    setRecentColors((recent) =>
+      [colorHex, ...recent.filter((c) => c !== colorHex)].slice(0, RECENT_LIMIT)
+    );
+  }, [commitSnapshot, tool, colorHex]);
+
+  // Removes all paint, including paint saved in earlier sessions. Undoable.
+  const resetPaint = useCallback(() => {
+    if (!originalRef.current || strokeSnapshotRef.current) return;
+    beginStroke();
+    getCtx().putImageData(originalRef.current, 0, 0);
+    commitSnapshot();
+  }, [beginStroke, commitSnapshot, getCtx]);
+
+  const getChangedParts = useCallback(
+    () => diffParts(readDocument(), originalRef.current),
+    [readDocument]
+  );
 
   const isStrokeActive = useCallback(
     () => strokeSnapshotRef.current !== null,
@@ -309,10 +409,9 @@ export const useSkinEditor = () => {
       if (from.current.length === 0 || isStrokeActive()) return;
       to.current.push(readDocument());
       getCtx().putImageData(from.current.pop(), 0, 0);
-      refreshSkinColors();
-      bumpVersion();
+      settle();
     },
-    [getCtx, isStrokeActive, readDocument, refreshSkinColors, bumpVersion]
+    [getCtx, isStrokeActive, readDocument, settle]
   );
   const undo = useCallback(
     () => stepHistory(pastRef, futureRef),
@@ -343,16 +442,18 @@ export const useSkinEditor = () => {
       ctx.drawImage(getCanvas(), 0, 0);
       if (!hover) return;
       const imageData = readDocument();
+      // Fills can cover a lot, so keep what's underneath readable
+      const strength = tool === TOOLS.BUCKET ? 0.25 : 0.45;
       for (const { x, y } of getFootprint(hover.x, hover.y)) {
         const [r, g, b, a] = getPixel(imageData, x, y);
         const isLight = a > 0 && r * 0.3 + g * 0.59 + b * 0.11 > 140;
         ctx.fillStyle = isLight
-          ? 'rgba(0, 0, 0, 0.4)'
-          : 'rgba(255, 255, 255, 0.5)';
+          ? `rgba(0, 0, 0, ${strength})`
+          : `rgba(255, 255, 255, ${strength})`;
         ctx.fillRect(x, y, 1, 1);
       }
     },
-    [getCanvas, getFootprint, hover, readDocument]
+    [getCanvas, getFootprint, hover, readDocument, tool]
   );
 
   return {
@@ -361,7 +462,10 @@ export const useSkinEditor = () => {
     initFromUrl,
     toDataURL,
     renderTo,
+    getChangedParts,
+    hasPaint,
     version,
+    revision,
     model,
     // tool state
     tool,
@@ -383,6 +487,7 @@ export const useSkinEditor = () => {
     beginStroke,
     commitStroke,
     isStrokeActive,
+    resetPaint,
     // history
     undo,
     redo,

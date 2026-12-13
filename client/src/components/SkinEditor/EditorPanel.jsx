@@ -11,6 +11,7 @@ import {
 import PropTypes from 'prop-types';
 import { useMemo } from 'react';
 import {
+  FILL_MODES,
   MAX_BRUSH_SIZE,
   MAX_TEXTURE_SPREAD,
   TOOLS,
@@ -47,6 +48,17 @@ const TEXTURE_BUTTONS = [
   { texture: TEXTURES.STRANDS, label: 'Strands' },
   { texture: TEXTURES.PATCHES, label: 'Patches' },
   { texture: TEXTURES.FADE, label: 'Fade' },
+];
+
+const FILL_MODE_BUTTONS = [
+  { mode: FILL_MODES.AREA, label: 'Area', title: 'Touching similar colors' },
+  { mode: FILL_MODES.FACE, label: 'Face', title: 'One whole side of a part' },
+  { mode: FILL_MODES.PART, label: 'Part', title: 'All sides of a part' },
+  {
+    mode: FILL_MODES.REPLACE,
+    label: 'Replace',
+    title: 'Similar colors anywhere on this layer',
+  },
 ];
 
 const DIRECTION_BUTTONS = [
@@ -128,6 +140,9 @@ const EditorPanel = ({ editor }) => {
   const isSized =
     tool === TOOLS.PENCIL || tool === TOOLS.ERASER || tool === TOOLS.SHADE;
   const isTextured = usesColor && options.texture !== TEXTURES.FLAT;
+  const matchesColor =
+    options.fillMode === FILL_MODES.AREA ||
+    options.fillMode === FILL_MODES.REPLACE;
   const hueShift = options.hueShift / 100;
 
   const shades = useMemo(
@@ -185,6 +200,36 @@ const EditorPanel = ({ editor }) => {
               </Button>
             ))}
           </div>
+        </Section>
+      )}
+
+      {tool === TOOLS.BUCKET && (
+        <Section title="Fill">
+          <div className="grid grid-cols-2 gap-1">
+            {FILL_MODE_BUTTONS.map(({ mode, label, title }) => (
+              <Button
+                key={mode}
+                title={title}
+                aria-pressed={options.fillMode === mode}
+                className={cn(
+                  'h-7 w-auto text-sm',
+                  options.fillMode === mode && SELECTED
+                )}
+                onClick={() => updateOptions({ fillMode: mode })}
+              >
+                {label}
+              </Button>
+            ))}
+          </div>
+          {matchesColor && (
+            <div className="mt-2">
+              <Slider
+                label="Tolerance"
+                value={options.fillTolerance}
+                onChange={(fillTolerance) => updateOptions({ fillTolerance })}
+              />
+            </div>
+          )}
         </Section>
       )}
 
@@ -298,14 +343,6 @@ const EditorPanel = ({ editor }) => {
         />
       )}
 
-      {tool === TOOLS.BUCKET && (
-        <Slider
-          label="Fill Tolerance"
-          value={options.fillTolerance}
-          onChange={(fillTolerance) => updateOptions({ fillTolerance })}
-        />
-      )}
-
       {usesColor && editor.recentColors.length > 0 && (
         <Section title="Recent">
           <ColorRow
@@ -344,6 +381,7 @@ EditorPanel.propTypes = {
       shadeDirection: PropTypes.string.isRequired,
       shadeStrength: PropTypes.number.isRequired,
       fillTolerance: PropTypes.number.isRequired,
+      fillMode: PropTypes.oneOf(Object.values(FILL_MODES)).isRequired,
     }).isRequired,
     updateOptions: PropTypes.func.isRequired,
     isEraserBlocked: PropTypes.bool.isRequired,

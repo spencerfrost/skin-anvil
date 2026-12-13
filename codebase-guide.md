@@ -57,6 +57,8 @@ network calls or server files exist.
   - re-runs automatically on every change; returns `{ mergedSkinUrl, error }`
     where `mergedSkinUrl` is a PNG data URL (or `null` when nothing is selected)
   - safe because all source skins are same-origin data URLs (no canvas taint)
+- `client/src/hooks/usePaintEdits.js`
+  - saved paint per source skin and part
 - `client/src/hooks/useSkinEditor.js`
   - editing engine for the paint editor: owns the offscreen 64x64 "document
     canvas" (single source of truth while editing), tool/color/layer state,
@@ -113,7 +115,9 @@ network calls or server files exist.
   - `EditorToolbar.jsx`: base/overlay layer toggle, mirror, undo/redo, save
   - `EditorPanel.jsx`: side panel with the tools (brush, eraser, bucket, shade,
     eyedropper) and the options for the selected one (size, color, textures,
-    contrast, hue shift, fill tolerance, recent and in-skin colors)
+    contrast, hue shift, fill mode and tolerance, recent and in-skin colors)
+  - `PartVisibility.jsx`: mannequin over the 3D view that hides body parts; the
+    raycaster ignores `visible`, so hidden parts are left out of its targets
   - `TextureSwatch.jsx`: live preview of one brush texture
   - `tapTools.js`: single-press actions shared by both views (bucket,
     eyedropper, Alt+press to pick)
@@ -137,6 +141,9 @@ network calls or server files exist.
   - pure color math: hue-shifted shading, shade ramps, palette extraction
 - `client/src/lib/brushTextures.js`
   - procedural brush textures; each maps texel position + seed to a shade index
+- `client/src/lib/sessionStore.js`
+  - localStorage reads/writes for the session and the editor draft; validates on
+    load and tolerates full or blocked storage
 - `client/src/lib/paintTools.js`
   - pure pixel helpers for the editor: `uvToTexel` (three.js UV → 64x64 texel,
     v-flipped), `bresenhamLine`, `brushFootprint`, bounded `floodRegion` with
@@ -160,11 +167,12 @@ network calls or server files exist.
    interactive 3D viewer, and `MergedSkinViewer` (below the grid) renders the
    2D texture view — no button press, no network call.
 6. Download hands the same data URL to the browser via an `<a download>` link.
-7. Optionally, "Paint / Edit" opens `SkinEditorModal`. Saving stores the edited
-   PNG data URL as a page-level `editedSkinUrl` override; the page then feeds
-   `editedSkinUrl ?? mergedSkinUrl` to both previews and the download link.
-   Any change to `skins`/`selectedParts` resets the override (after a
-   `window.confirm` guard), because the merge regenerates from scratch.
+7. Optionally, "Paint / Edit" opens `SkinEditorModal`. Saving records the edited
+   PNG for each changed part in `usePaintEdits`, and the page feeds
+   `useMergedSkinTexture(skins, selectedParts, paint)` to both previews and the
+   download link. A second, unpainted merge is the editor's "original".
+8. Skins, part selection, and saved paint are autosaved to localStorage. Unsaved
+   strokes are saved as a draft, and a refresh reopens the editor on them.
 
 ## API Contract (Current)
 ### GET `/api/fetch-skin/:name`
@@ -196,8 +204,10 @@ network calls or server files exist.
   texels make viewers misdetect classic skins as slim.
 - Within a stroke, each texel's new color depends only on its pre-stroke color
   and position, so overlapping stamps never compound or flicker.
-- Painted edits live only in the page-level `editedSkinUrl` override; they are
-  intentionally discarded (behind a confirm) when merge inputs change.
+- Saved paint is keyed by source skin URL and part (`''` for parts with no
+  source), so swapping a part hides its paint and swapping back restores it.
+  Replacing or deleting a painted skin removes its paint, behind a confirm.
+- A draft is only restored onto the exact merge it was painted on.
 
 ## Known Risks and Gotchas
 1. Port mismatch risk in development
@@ -230,6 +240,7 @@ Current tests live under `client/src/__tests__/`:
 - `SkinViewer3D.test.js`: component structure and lifecycle basics
 - `paintTools.test.js`: UV→texel mapping, Bresenham, flood region, layer helpers (pure, no mocks)
 - `skinFaces.test.js`: face map, mirroring, and model detection
+- `paintPersistence.test.js`: paint kept across part swaps, session storage
 - `shading.test.js`: color shades, palette extraction, brush textures
 - `useSkinEditor.test.jsx`: editing engine via `renderHook` with an in-memory 2D-context mock
 - `PaintViewport3D.test.jsx`: mocked skinview3d/three with scripted raycast hits (controls remap, layer/facing filters, stroke lifecycle)

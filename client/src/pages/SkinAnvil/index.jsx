@@ -1,7 +1,14 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import SkinEditorModal from '../../components/SkinEditor/SkinEditorModal';
 import { useMergedSkinTexture } from '../../hooks/useMergedSkinTexture';
+import { usePaintEdits } from '../../hooks/usePaintEdits';
 import { useSkinManagement } from '../../hooks/useSkinManagement';
+import {
+  clearDraft,
+  loadDraft,
+  saveDraft,
+  saveSession,
+} from '../../lib/sessionStore';
 import ErrorSection from './components/ErrorSection';
 import Footer from './components/Footer';
 import Header from './components/Header';
@@ -9,7 +16,8 @@ import MergedSkinSection from './components/MergedSkinSection';
 import SkinPreviewSection from './components/SkinPreviewSection';
 import SkinUploaderSection from './components/SkinUploaderSection';
 
-const DISCARD_EDITS_MESSAGE = 'This will discard your painted edits. Continue?';
+const REMOVE_PAINTED_SKIN_MESSAGE =
+  'This will remove the paint you added to this skin. Continue?';
 
 const SkinAnvilPage = () => {
   const {
@@ -19,34 +27,76 @@ const SkinAnvilPage = () => {
     handleSkinDelete,
     handlePartSelection,
   } = useSkinManagement();
-  const { mergedSkinUrl, error } = useMergedSkinTexture(skins, selectedParts);
+  const { paint, savePaint, removePaint, hasPaint } = usePaintEdits(
+    skins,
+    selectedParts
+  );
+  const { mergedSkinUrl: originalSkinUrl } = useMergedSkinTexture(
+    skins,
+    selectedParts
+  );
+  const { mergedSkinUrl, error } = useMergedSkinTexture(
+    skins,
+    selectedParts,
+    paint
+  );
 
-  // Painted edits override the live merge until the merge inputs change.
-  const [editedSkinUrl, setEditedSkinUrl] = useState(null);
   const [isEditorOpen, setIsEditorOpen] = useState(false);
-  const displayedSkinUrl = editedSkinUrl ?? mergedSkinUrl;
+  // Unsaved strokes left over from a previous visit, until used or rejected
+  const [draft, setDraft] = useState(loadDraft);
 
   useEffect(() => {
-    setEditedSkinUrl(null);
-  }, [skins, selectedParts]);
+    saveSession({ skins, selectedParts, paint });
+  }, [skins, selectedParts, paint]);
 
-  // Changing merge inputs regenerates the skin from scratch, clobbering any
-  // painted edits — confirm before letting that happen.
-  const guardEdits = useCallback(
+  // Reopen the editor where a refresh interrupted it, as long as the merge the
+  // draft was painted on is still the current one.
+  useEffect(() => {
+    if (!draft || isEditorOpen || !originalSkinUrl || !mergedSkinUrl) return;
+    if (draft.originalUrl === originalSkinUrl) {
+      setIsEditorOpen(true);
+    } else {
+      setDraft(null);
+      clearDraft();
+    }
+  }, [draft, isEditorOpen, originalSkinUrl, mergedSkinUrl]);
+
+  // Swapping parts only hides paint, but replacing or deleting a skin removes
+  // its paint (unless the same skin is also loaded in another slot).
+  const guardPaint = useCallback(
     (action) =>
-      (...args) => {
-        if (editedSkinUrl && !window.confirm(DISCARD_EDITS_MESSAGE)) return;
-        action(...args);
+      (index, ...args) => {
+        const source = skins[index];
+        const isLastCopy = skins.filter((s) => s === source).length === 1;
+        if (source && isLastCopy && hasPaint(source)) {
+          if (!window.confirm(REMOVE_PAINTED_SKIN_MESSAGE)) return;
+          removePaint(source);
+        }
+        action(index, ...args);
       },
-    [editedSkinUrl]
+    [skins, hasPaint, removePaint]
   );
 
   const openEditor = useCallback(() => setIsEditorOpen(true), []);
-  const closeEditor = useCallback(() => setIsEditorOpen(false), []);
-  const saveEdits = useCallback((dataUrl) => {
-    setEditedSkinUrl(dataUrl);
+  const closeEditor = useCallback(() => {
     setIsEditorOpen(false);
+    setDraft(null);
+    clearDraft();
   }, []);
+  const saveEdits = useCallback(
+    (dataUrl, changedParts) => {
+      savePaint(dataUrl, changedParts);
+      closeEditor();
+    },
+    [savePaint, closeEditor]
+  );
+  const updateDraft = useCallback(
+    (dataUrl) => {
+      if (dataUrl) saveDraft({ originalUrl: originalSkinUrl, dataUrl });
+      else clearDraft();
+    },
+    [originalSkinUrl]
+  );
 
   return (
     <div
@@ -61,29 +111,32 @@ const SkinAnvilPage = () => {
             <SkinUploaderSection
               skins={skins}
               selectedParts={selectedParts}
-              handleSkinUpload={guardEdits(handleSkinUpload)}
-              handleSkinDelete={guardEdits(handleSkinDelete)}
-              handlePartSelection={guardEdits(handlePartSelection)}
+              handleSkinUpload={guardPaint(handleSkinUpload)}
+              handleSkinDelete={guardPaint(handleSkinDelete)}
+              handlePartSelection={handlePartSelection}
             />
             <SkinPreviewSection
-              skinUrl={displayedSkinUrl}
-              onEdit={displayedSkinUrl ? openEditor : undefined}
+              skinUrl={mergedSkinUrl}
+              onEdit={mergedSkinUrl ? openEditor : undefined}
             />
           </div>
 
           <ErrorSection error={error} />
 
-          <MergedSkinSection skinUrl={displayedSkinUrl} />
+          <MergedSkinSection skinUrl={mergedSkinUrl} />
         </main>
 
         <Footer />
       </div>
 
-      {isEditorOpen && displayedSkinUrl && (
+      {isEditorOpen && originalSkinUrl && mergedSkinUrl && (
         <SkinEditorModal
-          skinUrl={displayedSkinUrl}
+          skinUrl={mergedSkinUrl}
+          originalUrl={originalSkinUrl}
+          draftUrl={draft?.dataUrl}
           onSave={saveEdits}
           onCancel={closeEditor}
+          onDraftChange={updateDraft}
         />
       )}
     </div>

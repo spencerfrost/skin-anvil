@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
 import { skinParts } from '../constants/skinParts';
+import { loadSession } from '../lib/sessionStore';
 
 export const useSkinManagement = () => {
-  const [skins, setSkins] = useState([null, null, null, null]);
-  const [selectedParts, setSelectedParts] = useState({});
+  const [skins, setSkins] = useState(() => loadSession().skins);
+  const [selectedParts, setSelectedParts] = useState(
+    () => loadSession().selectedParts
+  );
 
   const handleSkinUpload = useCallback(
     (index, skin) => {

@@ -11,6 +11,7 @@ import {
 } from 'three';
 import { faceAtPixel } from '../../constants/skinFaces';
 import { TEXTURE_SIZE, uvToTexel } from '../../lib/paintTools';
+import PartVisibility, { BODY_PART_IDS } from './PartVisibility';
 import { applyTapTool } from './tapTools';
 
 // Fast drags are raycast at intermediate points at most this many screen
@@ -49,7 +50,12 @@ const PaintViewport3D = ({ editor }) => {
     );
     const raycaster = raycasterRef.current;
     raycaster.setFromCamera(ndc, viewer.camera);
-    const hits = raycaster.intersectObject(viewer.playerObject.skin, true);
+    // The raycaster ignores `visible`, so leave hidden parts out explicitly
+    const { skin } = viewer.playerObject;
+    const hits = raycaster.intersectObjects(
+      BODY_PART_IDS.map((id) => skin[id]).filter((part) => part.visible),
+      true
+    );
     // The overlay material is DoubleSide, so the ray also reports the
     // interior back walls of the overlay boxes (raycasting ignores alpha).
     // Only accept faces pointing toward the camera so paint always lands on
@@ -177,6 +183,15 @@ const PaintViewport3D = ({ editor }) => {
     );
   }, [editor.activeLayer, ready]);
 
+  const { hiddenParts } = editor.options;
+  useEffect(() => {
+    const viewer = viewerRef.current;
+    if (!viewer || !ready) return;
+    for (const id of BODY_PART_IDS) {
+      viewer.playerObject.skin[id].visible = !hiddenParts.includes(id);
+    }
+  }, [hiddenParts, ready]);
+
   const handlePointerDown = useCallback(
     (e) => {
       if (e.button !== 0 || spaceHeldRef.current) return;
@@ -261,6 +276,12 @@ const PaintViewport3D = ({ editor }) => {
         onPointerLeave={() => editorRef.current.setHover(null)}
         onContextMenu={(e) => e.preventDefault()}
       />
+      <div className="absolute right-2 top-2">
+        <PartVisibility
+          hiddenParts={hiddenParts}
+          onChange={(parts) => editor.updateOptions({ hiddenParts: parts })}
+        />
+      </div>
       <div className="pointer-events-none absolute bottom-2 left-2 hidden font-minecraft text-[10px] text-white/60 sm:block">
         <div>Left-drag to paint</div>
         <div>Right-drag to rotate</div>
@@ -278,6 +299,10 @@ PaintViewport3D.propTypes = {
     model: PropTypes.string.isRequired,
     version: PropTypes.number.isRequired,
     activeLayer: PropTypes.string.isRequired,
+    options: PropTypes.shape({
+      hiddenParts: PropTypes.arrayOf(PropTypes.string).isRequired,
+    }).isRequired,
+    updateOptions: PropTypes.func.isRequired,
     tool: PropTypes.string.isRequired,
     beginStroke: PropTypes.func.isRequired,
     commitStroke: PropTypes.func.isRequired,

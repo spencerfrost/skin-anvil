@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import SkinEditorModal from '../components/SkinEditor/SkinEditorModal';
 
@@ -32,6 +38,8 @@ const mockEditor = {
     shadeDirection: 'darken',
     shadeStrength: 8,
     fillTolerance: 10,
+    fillMode: 'area',
+    hiddenParts: [],
   },
   updateOptions: vi.fn(),
   isEraserBlocked: false,
@@ -48,6 +56,10 @@ const mockEditor = {
   canUndo: false,
   canRedo: false,
   isDirty: false,
+  hasPaint: false,
+  resetPaint: vi.fn(),
+  getChangedParts: vi.fn(() => ['Head']),
+  revision: 0,
 };
 
 vi.mock('../hooks/useSkinEditor', async (importOriginal) => {
@@ -61,18 +73,21 @@ vi.mock('../hooks/useSkinEditor', async (importOriginal) => {
 const renderModal = async (props = {}) => {
   const onSave = vi.fn();
   const onCancel = vi.fn();
+  const onDraftChange = vi.fn();
   render(
     <SkinEditorModal
       skinUrl="data:image/png;base64,source"
+      originalUrl="data:image/png;base64,original"
       onSave={onSave}
       onCancel={onCancel}
+      onDraftChange={onDraftChange}
       {...props}
     />
   );
   await waitFor(() =>
     expect(screen.getByTestId('editor-toolbar')).toBeInTheDocument()
   );
-  return { onSave, onCancel };
+  return { onSave, onCancel, onDraftChange };
 };
 
 describe('SkinEditorModal', () => {
@@ -88,7 +103,8 @@ describe('SkinEditorModal', () => {
   it('initializes the editor from the skin URL and renders both views', async () => {
     await renderModal();
     expect(mockEditor.initFromUrl).toHaveBeenCalledWith(
-      'data:image/png;base64,source'
+      'data:image/png;base64,source',
+      { originalUrl: 'data:image/png;base64,original', draftUrl: undefined }
     );
     expect(screen.getByRole('dialog')).toBeInTheDocument();
     expect(screen.getByTestId('paint-viewport-3d')).toBeInTheDocument();
@@ -102,8 +118,10 @@ describe('SkinEditorModal', () => {
     render(
       <SkinEditorModal
         skinUrl="data:broken"
+        originalUrl="data:broken"
         onSave={vi.fn()}
         onCancel={vi.fn()}
+        onDraftChange={vi.fn()}
       />
     );
     await waitFor(() =>
@@ -113,10 +131,12 @@ describe('SkinEditorModal', () => {
     );
   });
 
-  it('saves the edited PNG data URL', async () => {
+  it('saves the edited PNG data URL and the painted parts', async () => {
     const { onSave } = await renderModal();
     fireEvent.click(screen.getByText('Save Changes'));
-    expect(onSave).toHaveBeenCalledWith('data:image/png;base64,edited');
+    expect(onSave).toHaveBeenCalledWith('data:image/png;base64,edited', [
+      'Head',
+    ]);
   });
 
   it('cancels without confirmation when nothing changed', async () => {
@@ -185,5 +205,18 @@ describe('SkinEditorModal', () => {
     expect(button).toHaveFocus();
     fireEvent.click(button, { detail: 1 });
     expect(screen.getByRole('dialog')).toHaveFocus();
+  });
+
+  it('reports a draft only while there are unsaved strokes', async () => {
+    const { onDraftChange } = await renderModal();
+    expect(onDraftChange).toHaveBeenLastCalledWith(null);
+    cleanup();
+
+    mockEditor.canUndo = true;
+    const dirty = await renderModal();
+    expect(dirty.onDraftChange).toHaveBeenLastCalledWith(
+      'data:image/png;base64,edited'
+    );
+    mockEditor.canUndo = false;
   });
 });

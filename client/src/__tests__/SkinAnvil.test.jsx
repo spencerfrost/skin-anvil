@@ -2,12 +2,13 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import SkinAnvil from '../pages/SkinAnvil';
 import { useMergedSkinTexture } from '../hooks/useMergedSkinTexture';
+import { loadDraft, saveDraft } from '../lib/sessionStore';
 
 // Mock child components
 vi.mock('../components/SkinUploader', () => ({
   default: ({ index, onUpload }) => (
     <div data-testid={`skin-uploader-${index}`}>
-      <button onClick={() => onUpload(index, `mock-skin-data-${index}`)}>
+      <button onClick={() => onUpload(index, `data:mock-skin-${index}`)}>
         Upload Skin
       </button>
     </div>
@@ -36,11 +37,15 @@ vi.mock('../components/SkinViewer3D', () => ({
 
 // Mock the editor modal (pulls in skinview3d/three); expose save/cancel hooks
 vi.mock('../components/SkinEditor/SkinEditorModal', () => ({
-  default: ({ skinUrl, onSave, onCancel }) => (
-    <div data-testid="skin-editor-modal" data-skinurl={skinUrl}>
+  default: ({ skinUrl, draftUrl, onSave, onCancel }) => (
+    <div
+      data-testid="skin-editor-modal"
+      data-skinurl={skinUrl}
+      data-drafturl={draftUrl}
+    >
       <button
         data-testid="editor-save"
-        onClick={() => onSave('data:image/png;base64,edited-skin')}
+        onClick={() => onSave('data:image/png;base64,edited-skin', ['Head'])}
       >
         Save Changes
       </button>
@@ -59,6 +64,7 @@ vi.mock('../hooks/useMergedSkinTexture', () => ({
 describe('SkinAnvil', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    localStorage.clear();
     useMergedSkinTexture.mockReturnValue({ mergedSkinUrl: null, error: null });
   });
 
@@ -130,28 +136,35 @@ describe('SkinAnvil', () => {
     expect(screen.getByTestId('edit-skin-button')).toBeInTheDocument();
   });
 
-  test('opens the editor and routes saved edits into both previews', () => {
-    const mockUrl = 'data:image/png;base64,mock-merged-skin';
-    useMergedSkinTexture.mockReturnValue({
-      mergedSkinUrl: mockUrl,
-      error: null,
+  // Merge mock whose output names the painted Head, if any
+  const mockMergeWithPaint = () =>
+    useMergedSkinTexture.mockImplementation((skins, selectedParts, paint) => {
+      const source = skins[selectedParts.Head];
+      if (!source) return { mergedSkinUrl: null, error: null };
+      return {
+        mergedSkinUrl: paint?.[source]?.Head ?? `data:merged-${source}`,
+        error: null,
+      };
     });
-
-    render(<SkinAnvil />);
-    expect(screen.queryByTestId('skin-editor-modal')).not.toBeInTheDocument();
-
+  const previewUrl = () =>
+    screen.getByTestId('skin-viewer-3d').getAttribute('data-skinurl');
+  const paintHead = () => {
     fireEvent.click(screen.getByTestId('edit-skin-button'));
-    const modal = screen.getByTestId('skin-editor-modal');
-    expect(modal).toHaveAttribute('data-skinurl', mockUrl);
-
     fireEvent.click(screen.getByTestId('editor-save'));
+  };
+  const upload = (index) =>
+    fireEvent.click(screen.getAllByText('Upload Skin')[index]);
+  const editedUrl = 'data:image/png;base64,edited-skin';
+
+  test('opens the editor and routes saved edits into both previews', () => {
+    mockMergeWithPaint();
+    render(<SkinAnvil />);
+    upload(0);
     expect(screen.queryByTestId('skin-editor-modal')).not.toBeInTheDocument();
 
-    const editedUrl = 'data:image/png;base64,edited-skin';
-    expect(screen.getByTestId('skin-viewer-3d')).toHaveAttribute(
-      'data-skinurl',
-      editedUrl
-    );
+    paintHead();
+    expect(screen.queryByTestId('skin-editor-modal')).not.toBeInTheDocument();
+    expect(previewUrl()).toBe(editedUrl);
     expect(screen.getByText(editedUrl)).toBeInTheDocument();
   });
 
@@ -173,40 +186,62 @@ describe('SkinAnvil', () => {
     );
   });
 
-  test('changing merge inputs discards saved edits behind a confirm', () => {
-    const mockUrl = 'data:image/png;base64,mock-merged-skin';
-    useMergedSkinTexture.mockReturnValue({
-      mergedSkinUrl: mockUrl,
-      error: null,
-    });
-    const confirmSpy = vi
-      .spyOn(window, 'confirm')
-      .mockImplementation(() => false);
+  test('adding another skin keeps paint; replacing the painted one asks', () => {
+    mockMergeWithPaint();
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    render(<SkinAnvil />);
+    upload(0);
+    paintHead();
+
+    upload(1);
+    expect(confirmSpy).not.toHaveBeenCalled();
+    expect(previewUrl()).toBe(editedUrl);
+
+    upload(0);
+    expect(confirmSpy).toHaveBeenCalledTimes(1);
+    expect(previewUrl()).toBe(editedUrl);
+
+    confirmSpy.mockReturnValue(true);
+    upload(0);
+    expect(previewUrl()).toBe('data:merged-data:mock-skin-0');
+    confirmSpy.mockRestore();
+  });
+
+  test('restores skins and paint after a reload', () => {
+    mockMergeWithPaint();
+    const { unmount } = render(<SkinAnvil />);
+    upload(0);
+    paintHead();
+    unmount();
 
     render(<SkinAnvil />);
-    fireEvent.click(screen.getByTestId('edit-skin-button'));
-    fireEvent.click(screen.getByTestId('editor-save'));
+    expect(previewUrl()).toBe(editedUrl);
+    expect(screen.queryByTestId('skin-editor-modal')).not.toBeInTheDocument();
+  });
 
-    const editedUrl = 'data:image/png;base64,edited-skin';
-    const uploadButton = screen.getAllByText('Upload Skin')[0];
+  test('reopens the editor on an unsaved draft, and drops stale ones', () => {
+    mockMergeWithPaint();
+    const { unmount } = render(<SkinAnvil />);
+    upload(0);
+    unmount();
 
-    // Declined confirm: upload is blocked, edits stay
-    fireEvent.click(uploadButton);
-    expect(confirmSpy).toHaveBeenCalled();
-    expect(screen.getByTestId('skin-viewer-3d')).toHaveAttribute(
-      'data-skinurl',
-      editedUrl
+    saveDraft({
+      originalUrl: 'data:merged-data:mock-skin-0',
+      dataUrl: 'data:draft',
+    });
+    const reloaded = render(<SkinAnvil />);
+    expect(screen.getByTestId('skin-editor-modal')).toHaveAttribute(
+      'data-drafturl',
+      'data:draft'
     );
+    fireEvent.click(screen.getByTestId('editor-cancel'));
+    expect(loadDraft()).toBeNull();
+    reloaded.unmount();
 
-    // Accepted confirm: upload proceeds and the edit override resets
-    confirmSpy.mockImplementation(() => true);
-    fireEvent.click(uploadButton);
-    expect(screen.getByTestId('skin-viewer-3d')).toHaveAttribute(
-      'data-skinurl',
-      mockUrl
-    );
-
-    confirmSpy.mockRestore();
+    saveDraft({ originalUrl: 'data:other', dataUrl: 'data:draft' });
+    render(<SkinAnvil />);
+    expect(screen.queryByTestId('skin-editor-modal')).not.toBeInTheDocument();
+    expect(loadDraft()).toBeNull();
   });
 
   test('displays error message when the merge hook reports one', () => {

@@ -2,7 +2,7 @@ import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LAYERS } from '../constants/skinLayers';
 import { TEXTURES } from '../lib/brushTextures';
-import { TOOLS, useSkinEditor } from '../hooks/useSkinEditor';
+import { FILL_MODES, TOOLS, useSkinEditor } from '../hooks/useSkinEditor';
 
 // In-memory 2D context mock backed by a real pixel buffer, so the hook's
 // canvas operations (fillRect/clearRect/getImageData/putImageData) behave
@@ -158,6 +158,7 @@ describe('useSkinEditor', () => {
     const { result } = renderHook(() => useSkinEditor());
     act(() => {
       result.current.setColorHex('#0000ff');
+      result.current.setTool(TOOLS.BUCKET);
     });
     act(() => {
       result.current.fillAt(8, 8); // Head rect: 0,0,32,16
@@ -348,7 +349,10 @@ describe('useSkinEditor', () => {
       }
       return colors.size;
     };
-    act(() => result.current.updateOptions({ texture: TEXTURES.SPECKLE }));
+    act(() => {
+      result.current.setTool(TOOLS.BUCKET);
+      result.current.updateOptions({ texture: TEXTURES.SPECKLE });
+    });
     act(() => result.current.fillAt(8, 8));
     expect(faceColors()).toBeGreaterThan(2);
     act(() =>
@@ -400,5 +404,49 @@ describe('useSkinEditor', () => {
       result.current.pickColorAt(8, 8, { keepTool: true });
     });
     expect(result.current.tool).toBe(TOOLS.SHADE);
+  });
+
+  it.each([
+    [FILL_MODES.FACE, 64],
+    [FILL_MODES.PART, 6 * 64],
+    // Everything on the base layer is transparent, so it all matches
+    [FILL_MODES.REPLACE, 384 + 352 + 4 * 224],
+  ])('fills by %s', (fillMode, expected) => {
+    const { result } = renderHook(() => useSkinEditor());
+    act(() => {
+      result.current.setTool(TOOLS.BUCKET);
+      result.current.updateOptions({ fillMode });
+    });
+    act(() => result.current.fillAt(8, 8));
+    const painted = lastCtx._data.filter((v, i) => i % 4 === 3 && v === 255);
+    expect(painted).toHaveLength(expected);
+  });
+
+  it('reports painted parts and can undo removing all paint', async () => {
+    const { result } = renderHook(() => useSkinEditor());
+    await act(() => result.current.initFromUrl('data:source'));
+    expect(result.current.hasPaint).toBe(false);
+    act(() => {
+      result.current.beginStroke();
+      result.current.paintLine(8, 8, 8, 8);
+      result.current.commitStroke();
+    });
+    expect(result.current.hasPaint).toBe(true);
+    expect(result.current.getChangedParts()).toEqual(['Head']);
+
+    act(() => result.current.resetPaint());
+    expect(result.current.hasPaint).toBe(false);
+    expect(pixelAt(lastCtx, 8, 8)).toEqual([0, 0, 0, 0]);
+    act(() => result.current.undo());
+    expect(pixelAt(lastCtx, 8, 8)[3]).toBe(255);
+  });
+
+  it('restores a draft as an undoable change', async () => {
+    const { result } = renderHook(() => useSkinEditor());
+    await act(() =>
+      result.current.initFromUrl('data:source', { draftUrl: 'data:draft' })
+    );
+    expect(result.current.canUndo).toBe(true);
+    expect(result.current.isDirty).toBe(true);
   });
 });
