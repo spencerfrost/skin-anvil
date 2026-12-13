@@ -11,9 +11,9 @@
     "build": "npm run build-all",
     "build-all": "npm run build --prefix client && npm run build --prefix server",
     "deploy": "./deploy.sh",
-    "format:check": "npx prettier --check \"{client,server}/src/**/*.{js,jsx,json}\"",
-    "format:fix": "npx prettier --write \"{client,server}/src/**/*.{js,jsx,json}\"",
-    "lint:client": "npm run lint --prefix client || true",
+    "format:check": "prettier --check \"{client,server}/src/**/*.{js,jsx,json}\"",
+    "format:fix": "prettier --write \"{client,server}/src/**/*.{js,jsx,json}\"",
+    "lint:client": "npm run lint --prefix client",
     "lint:server": "npm run lint --prefix server",
     "lint": "npm run lint:client && npm run lint:server"
   },
@@ -26,6 +26,7 @@
   "license": "MIT",
   "devDependencies": {
     "concurrently": "^6.2.0",
-    "nodemon": "^3.1.14"
+    "nodemon": "^3.1.14",
+    "prettier": "^3.8.5"
   }
 }

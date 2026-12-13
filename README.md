@@ -6,6 +6,8 @@
 
 [**Try it live →**](https://skinanvil.mrspinn.ca)
 
+[![CI](https://github.com/spencerfrost/skin-anvil/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/spencerfrost/skin-anvil/actions/workflows/ci.yml)
+
 </div>
 
 ---

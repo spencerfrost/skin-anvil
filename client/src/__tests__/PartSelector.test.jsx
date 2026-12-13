@@ -34,8 +34,9 @@ describe('PartSelector', () => {
       fillRect: vi.fn(),
     };
 
-    vi.spyOn(HTMLCanvasElement.prototype, 'getContext')
-      .mockImplementation(() => mockContext);
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(
+      () => mockContext
+    );
   });
 
   afterEach(() => {

@@ -24,7 +24,10 @@ const OverlayScrollbar = () => {
       setThumb(null);
       return;
     }
-    const height = Math.max((clientHeight / scrollHeight) * clientHeight, MIN_THUMB_HEIGHT);
+    const height = Math.max(
+      (clientHeight / scrollHeight) * clientHeight,
+      MIN_THUMB_HEIGHT
+    );
     const maxTop = clientHeight - height;
     const top = (window.scrollY / (scrollHeight - clientHeight)) * maxTop;
     setThumb({ top, height });
