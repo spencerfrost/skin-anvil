@@ -323,16 +323,17 @@ const EditorPanel = ({ editor }) => {
           action={
             // Stays in place when disabled so the swatches don't jump
             <Tooltip label="Shuffle" detail="Changes the texture pattern">
-              <Button
-                size="icon"
+              <button
+                type="button"
                 aria-label="Shuffle texture"
                 disabled={!isTextured}
+                className="p-0.5 hover:text-yellow-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-40"
                 onClick={() =>
                   updateOptions({ textureSeed: options.textureSeed + 1 })
                 }
               >
                 <Shuffle className="h-4 w-4" />
-              </Button>
+              </button>
             </Tooltip>
           }
         >
