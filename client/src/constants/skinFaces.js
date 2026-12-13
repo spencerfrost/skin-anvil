@@ -68,15 +68,33 @@ export const faceAtPixel = (x, y, model = MODELS.CLASSIC) =>
     ? null
     : FACE_MAPS[model].lookup[y * SIZE + x];
 
+// How far down the body surface a texel of `face` sits, 0 (top) to 1 (bottom).
+export const faceDepth = (face, y) => {
+  if (face.side === 'top') return 0;
+  if (face.side === 'bottom') return 1;
+  return (y - face.top) / (face.height - 1);
+};
+
+export const texelsOfFaces = (faces) =>
+  faces.flatMap(({ left, top, width, height }) =>
+    Array.from({ length: width * height }, (_, i) => ({
+      x: left + (i % width),
+      y: top + Math.floor(i / width),
+    }))
+  );
+
 const swapWords = (text, a, b) =>
   text.replace(new RegExp(`${a}|${b}`), (word) => (word === a ? b : a));
+
+// The same part on the other side of the body; itself for head and torso.
+export const mirrorPart = (part) => swapWords(part, 'Left', 'Right');
 
 // Reflects a texel across the character's vertical centre plane: limbs swap
 // sides, head/body reflect onto themselves. Null for unused texels.
 export const mirrorTexel = (x, y, model = MODELS.CLASSIC) => {
   const face = faceAtPixel(x, y, model);
   if (!face) return null;
-  const part = swapWords(face.part, 'Left', 'Right');
+  const part = mirrorPart(face.part);
   const side = swapWords(face.side, 'left', 'right');
   const target = FACE_MAPS[model].faces.get(`${part}/${side}`);
   return {

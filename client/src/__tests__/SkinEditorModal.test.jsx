@@ -39,6 +39,8 @@ const mockEditor = {
     shadeStrength: 8,
     fillTolerance: 10,
     fillMode: 'area',
+    keepShading: false,
+    stamp: 'eyes',
     hiddenParts: [],
   },
   updateOptions: vi.fn(),

@@ -2,14 +2,27 @@ import { useCallback, useMemo, useRef, useState } from 'react';
 import {
   detectModel,
   faceAtPixel,
+  faceDepth,
   getFaces,
+  mirrorPart,
   mirrorTexel,
   MODELS,
+  texelsOfFaces,
 } from '../constants/skinFaces';
-import { LAYERS } from '../constants/skinLayers';
+import {
+  INNER_LAYER_PARTS,
+  LAYERS,
+  OUTER_LAYER_PARTS,
+} from '../constants/skinLayers';
 import { skinTextureRegions } from '../constants/skinParts';
+import { applyAdjustments, NEUTRAL_ADJUSTMENTS } from '../lib/adjustments';
 import { SHADE_STEPS, textureLevel, TEXTURES } from '../lib/brushTextures';
-import { buildShadeRamp, extractPalette, shadeColor } from '../lib/colorShades';
+import {
+  buildShadeRamp,
+  extractPalette,
+  rgbToHsl,
+  shadeColor,
+} from '../lib/colorShades';
 import {
   bresenhamLine,
   brushFootprint,
@@ -21,12 +34,15 @@ import {
   setPixel,
   TEXTURE_SIZE,
 } from '../lib/paintTools';
+import { getStamp, STAMPS, stampTexels } from '../lib/stamps';
 
 export const TOOLS = {
   PENCIL: 'pencil',
   ERASER: 'eraser',
   BUCKET: 'bucket',
   SHADE: 'shade',
+  STAMP: 'stamp',
+  ADJUST: 'adjust',
   EYEDROPPER: 'eyedropper',
 };
 
@@ -42,7 +58,7 @@ export const MAX_BRUSH_SIZE = 3;
 export const MAX_TEXTURE_SPREAD = 0.3;
 
 const SIZED_TOOLS = [TOOLS.PENCIL, TOOLS.ERASER, TOOLS.SHADE];
-const COLOR_TOOLS = [TOOLS.PENCIL, TOOLS.BUCKET];
+const COLOR_TOOLS = [TOOLS.PENCIL, TOOLS.BUCKET, TOOLS.STAMP];
 const HISTORY_LIMIT = 64;
 const RECENT_LIMIT = 8;
 const TRANSPARENT = [0, 0, 0, 0];
@@ -59,6 +75,8 @@ const DEFAULT_OPTIONS = {
   shadeStrength: 8,
   fillTolerance: 10,
   fillMode: FILL_MODES.AREA,
+  keepShading: false, // fills recolor, keeping light and dark pixels
+  stamp: STAMPS[0].id,
   hiddenParts: [], // skinview3d body part names hidden in the 3D view
 };
 
@@ -70,14 +88,6 @@ const loadImage = (url) =>
       reject(new Error('Failed to load skin into the editor'));
     img.src = url;
   });
-
-const texelsOfFaces = (faces) =>
-  faces.flatMap(({ left, top, width, height }) =>
-    Array.from({ length: width * height }, (_, i) => ({
-      x: left + (i % width),
-      y: top + Math.floor(i / width),
-    }))
-  );
 
 // Parts whose texture region differs between two full-skin ImageData.
 const diffParts = (a, b) =>
@@ -104,12 +114,15 @@ export const useSkinEditor = () => {
   const originalRef = useRef(null); // the skin without any paint
   const pastRef = useRef([]);
   const futureRef = useRef([]);
+  const adjustBaseRef = useRef(null); // document before the open adjustment
   const lastColorToolRef = useRef(TOOLS.PENCIL);
 
   const [tool, setToolState] = useState(TOOLS.PENCIL);
   const [colorHex, setColorHex] = useState('#3b82f6');
-  const [activeLayer, setActiveLayer] = useState(LAYERS.INNER);
+  const [activeLayer, setActiveLayerState] = useState(LAYERS.INNER);
   const [options, setOptions] = useState(DEFAULT_OPTIONS);
+  const [adjustPart, setAdjustPartState] = useState(null); // null = all
+  const [adjustments, setAdjustments] = useState(NEUTRAL_ADJUSTMENTS);
   const [model, setModel] = useState(MODELS.CLASSIC);
   const [hover, setHoverState] = useState(null);
   const [recentColors, setRecentColors] = useState([]);
@@ -160,9 +173,35 @@ export const useSkinEditor = () => {
     setToolState(next);
   }, []);
 
+  // Keeps the adjusted pixels and returns the sliders to neutral.
+  const endAdjustment = useCallback(() => {
+    adjustBaseRef.current = null;
+    setAdjustments(NEUTRAL_ADJUSTMENTS);
+  }, []);
+
+  const setAdjustPart = useCallback(
+    (part) => {
+      endAdjustment();
+      setAdjustPartState(part);
+    },
+    [endAdjustment]
+  );
+
+  const setActiveLayer = useCallback(
+    (layer) => {
+      setAdjustPart(null);
+      setActiveLayerState(layer);
+    },
+    [setAdjustPart]
+  );
+
   const updateOptions = useCallback(
-    (changes) => setOptions((current) => ({ ...current, ...changes })),
-    []
+    (changes) => {
+      // Mirroring changes which parts an adjustment covers
+      if ('mirror' in changes) endAdjustment();
+      setOptions((current) => ({ ...current, ...changes }));
+    },
+    [endAdjustment]
   );
 
   // Loads `skinUrl` as the starting document. `originalUrl` is the same skin
@@ -193,11 +232,12 @@ export const useSkinEditor = () => {
       pastRef.current = draft ? [start] : [];
       futureRef.current = [];
       strokeSnapshotRef.current = null;
+      endAdjustment();
       // Fixed for the session so painting can never flip the arm width
       setModel(detectModel(start));
       settle();
     },
-    [getCtx, readDocument, settle]
+    [endAdjustment, getCtx, readDocument, settle]
   );
 
   // Minecraft renders the base layer opaque, so erased base pixels turn black
@@ -207,27 +247,17 @@ export const useSkinEditor = () => {
   const withMirror = useCallback(
     (texels) =>
       options.mirror
-        ? [...texels, ...texels.map((t) => mirrorTexel(t.x, t.y, model))]
+        ? [
+            ...texels,
+            ...texels.map((t) => ({ ...t, ...mirrorTexel(t.x, t.y, model) })),
+          ]
         : texels,
     [model, options.mirror]
   );
 
-  // Texels the current tool affects at (x, y), mirror image included.
-  const getFootprint = useCallback(
-    (x, y) => {
-      const face = faceAtPixel(x, y, model);
-      if (!face || face.layer !== activeLayer || isEraserBlocked) return [];
-      if (tool === TOOLS.EYEDROPPER) return [{ x, y }];
-
-      if (SIZED_TOOLS.includes(tool)) {
-        // Clip the brush square to the face under its centre
-        return withMirror(
-          brushFootprint(x, y, options.brushSize).filter(
-            (t) => faceAtPixel(t.x, t.y, model) === face
-          )
-        );
-      }
-
+  // Texels a fill at (x, y) covers.
+  const getFillRegion = useCallback(
+    (x, y, face) => {
       if (options.fillMode === FILL_MODES.FACE) {
         return withMirror(texelsOfFaces([face]));
       }
@@ -256,11 +286,77 @@ export const useSkinEditor = () => {
     },
     [
       activeLayer,
+      model,
+      options.fillMode,
+      options.fillTolerance,
+      readDocument,
+      withMirror,
+    ]
+  );
+
+  // Texels the current tool affects at (x, y), mirror image included. Tools
+  // that decide colors per texel (stamps, recoloring fills) include `color`.
+  const getFootprint = useCallback(
+    (x, y) => {
+      const face = faceAtPixel(x, y, model);
+      if (!face || face.layer !== activeLayer || isEraserBlocked) return [];
+      if (tool === TOOLS.EYEDROPPER) return [{ x, y }];
+
+      if (SIZED_TOOLS.includes(tool)) {
+        // Clip the brush square to the face under its centre
+        return withMirror(
+          brushFootprint(x, y, options.brushSize).filter(
+            (t) => faceAtPixel(t.x, t.y, model) === face
+          )
+        );
+      }
+
+      if (tool === TOOLS.STAMP) {
+        return withMirror(
+          stampTexels(getStamp(options.stamp), x, y, face, {
+            rgb: hexToRgba(colorHex),
+            model,
+          })
+        );
+      }
+
+      if (tool === TOOLS.ADJUST) {
+        // Previews which part a click would select
+        if (face.part === adjustPart) return [];
+        return withMirror(
+          texelsOfFaces(getFaces(model).filter((f) => f.part === face.part))
+        );
+      }
+
+      const region = getFillRegion(x, y, face);
+      if (!options.keepShading) return region;
+      // The clicked pixel becomes exactly the paint color; the rest keep their
+      // lightness relative to it
+      const imageData = readDocument();
+      const lightnessAt = (t) => rgbToHsl(getPixel(imageData, t.x, t.y))[2];
+      const paint = hexToRgba(colorHex);
+      const clicked = getPixel(imageData, x, y);
+      return region.map((t) => {
+        const isEmpty =
+          clicked[3] === 0 || getPixel(imageData, t.x, t.y)[3] === 0;
+        const offset = isEmpty ? 0 : lightnessAt(t) - rgbToHsl(clicked)[2];
+        return {
+          ...t,
+          color: shadeColor(paint, offset, options.hueShift / 100),
+        };
+      });
+    },
+    [
+      activeLayer,
+      adjustPart,
+      colorHex,
+      getFillRegion,
       isEraserBlocked,
       model,
       options.brushSize,
-      options.fillMode,
-      options.fillTolerance,
+      options.hueShift,
+      options.keepShading,
+      options.stamp,
       readDocument,
       tool,
       withMirror,
@@ -300,15 +396,12 @@ export const useSkinEditor = () => {
         }
       }
       const face = faceAtPixel(sample.x, sample.y, model);
-      let depth = (sample.y - face.top) / (face.height - 1);
-      if (face.side === 'top') depth = 0;
-      if (face.side === 'bottom') depth = 1;
       const level = textureLevel(
         options.texture,
         sample.x,
         sample.y,
         options.textureSeed,
-        depth
+        faceDepth(face, sample.y)
       );
       return [...shadeRamp[level], 255];
     },
@@ -320,8 +413,11 @@ export const useSkinEditor = () => {
       if (texels.length === 0) return;
       const imageData = readDocument();
       const before = strokeSnapshotRef.current ?? readDocument();
-      for (const { x, y } of texels) {
-        setPixel(imageData, x, y, resolvePixel(x, y, getPixel(before, x, y)));
+      for (const { x, y, color } of texels) {
+        const next = color
+          ? [...color, 255]
+          : resolvePixel(x, y, getPixel(before, x, y));
+        setPixel(imageData, x, y, next);
       }
       getCtx().putImageData(imageData, 0, 0);
       bumpVersion();
@@ -373,9 +469,10 @@ export const useSkinEditor = () => {
     pastRef.current.push(snapshot);
     if (pastRef.current.length > HISTORY_LIMIT) pastRef.current.shift();
     futureRef.current = [];
+    endAdjustment();
     settle();
     return true;
-  }, [readDocument, settle]);
+  }, [endAdjustment, readDocument, settle]);
 
   const commitStroke = useCallback(() => {
     if (!commitSnapshot() || !COLOR_TOOLS.includes(tool)) return;
@@ -391,6 +488,56 @@ export const useSkinEditor = () => {
     getCtx().putImageData(originalRef.current, 0, 0);
     commitSnapshot();
   }, [beginStroke, commitSnapshot, getCtx]);
+
+  // Changes the adjustment sliders and reapplies them from the pixels they
+  // started on. Everything until the next stroke, undo, or change of part
+  // counts as one undo step.
+  const adjust = useCallback(
+    (changes) => {
+      if (strokeSnapshotRef.current) return;
+      const values = { ...adjustments, ...changes };
+      setAdjustments(values);
+      const base = adjustBaseRef.current ?? readDocument();
+      adjustBaseRef.current = base;
+
+      const layerParts =
+        activeLayer === LAYERS.INNER ? INNER_LAYER_PARTS : OUTER_LAYER_PARTS;
+      const selected = options.mirror
+        ? [adjustPart, adjustPart && mirrorPart(adjustPart)]
+        : [adjustPart];
+      getCtx().putImageData(base, 0, 0);
+      const output = readDocument();
+      applyAdjustments(base, output, {
+        parts: adjustPart
+          ? layerParts.filter((part) => selected.includes(part))
+          : layerParts,
+        model,
+        values,
+      });
+      getCtx().putImageData(output, 0, 0);
+
+      const isRecorded = pastRef.current.at(-1) === base;
+      const isChanged = output.data.some((v, i) => v !== base.data[i]);
+      if (isChanged && !isRecorded) {
+        pastRef.current.push(base);
+        if (pastRef.current.length > HISTORY_LIMIT) pastRef.current.shift();
+        futureRef.current = [];
+      } else if (!isChanged && isRecorded) {
+        pastRef.current.pop();
+      }
+      settle();
+    },
+    [
+      activeLayer,
+      adjustPart,
+      adjustments,
+      getCtx,
+      model,
+      options.mirror,
+      readDocument,
+      settle,
+    ]
+  );
 
   const getChangedParts = useCallback(
     () => diffParts(readDocument(), originalRef.current),
@@ -409,9 +556,10 @@ export const useSkinEditor = () => {
       if (from.current.length === 0 || isStrokeActive()) return;
       to.current.push(readDocument());
       getCtx().putImageData(from.current.pop(), 0, 0);
+      endAdjustment();
       settle();
     },
-    [getCtx, isStrokeActive, readDocument, settle]
+    [endAdjustment, getCtx, isStrokeActive, readDocument, settle]
   );
   const undo = useCallback(
     () => stepHistory(pastRef, futureRef),
@@ -443,8 +591,15 @@ export const useSkinEditor = () => {
       if (!hover) return;
       const imageData = readDocument();
       // Fills can cover a lot, so keep what's underneath readable
-      const strength = tool === TOOLS.BUCKET ? 0.25 : 0.45;
-      for (const { x, y } of getFootprint(hover.x, hover.y)) {
+      const strength = [TOOLS.BUCKET, TOOLS.ADJUST].includes(tool)
+        ? 0.25
+        : 0.45;
+      for (const { x, y, color } of getFootprint(hover.x, hover.y)) {
+        if (color) {
+          ctx.fillStyle = `rgb(${color.join(', ')})`;
+          ctx.fillRect(x, y, 1, 1);
+          continue;
+        }
         const [r, g, b, a] = getPixel(imageData, x, y);
         const isLight = a > 0 && r * 0.3 + g * 0.59 + b * 0.11 > 140;
         ctx.fillStyle = isLight
@@ -488,6 +643,11 @@ export const useSkinEditor = () => {
     commitStroke,
     isStrokeActive,
     resetPaint,
+    // whole-part adjustments
+    adjustPart,
+    setAdjustPart,
+    adjustments,
+    adjust,
     // history
     undo,
     redo,

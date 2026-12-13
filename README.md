@@ -23,7 +23,8 @@ Skin Anvil lets you combine body parts from up to 4 different Minecraft skins in
 - **Load skins your way.** Upload skin files directly, or fetch any player's skin by username or UUID.
 - **Mix and match parts.** Click a body part, pick which source skin it comes from, and watch the merged skin update instantly in both 2D and 3D.
 - **Paint directly on the 3D model.** Open the editor and draw right onto the rotating character, or switch to a 2D pixel grid for precision work.
-- **Real editing tools.** Textured brushes, shading with hue shift, mirror painting, and several fill modes, with full undo/redo history and per-layer editing for the skin's overlay layers.
+- **Real editing tools.** Textured brushes, shading with hue shift, mirror painting, stamps, and several fill modes, with full undo/redo history and per-layer editing for the skin's overlay layers.
+- **Make mixed skins look like one.** Match skin tones between parts from different skins, adjust color per part, and add lighting and edge shading with a slider.
 - **Nothing gets lost.** Your skins and paint are saved in the browser, and paint stays with its body part when you swap parts around.
 - **Download instantly.** The finished skin never touches a server. It's composited in your browser and saved straight to disk.
 

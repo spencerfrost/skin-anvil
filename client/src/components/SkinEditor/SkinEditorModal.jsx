@@ -21,6 +21,8 @@ const TOOL_KEYS = {
   e: TOOLS.ERASER,
   g: TOOLS.BUCKET,
   s: TOOLS.SHADE,
+  t: TOOLS.STAMP,
+  a: TOOLS.ADJUST,
   i: TOOLS.EYEDROPPER,
 };
 
@@ -152,7 +154,7 @@ const SkinEditorModal = ({
   const handleTabTrap = useCallback((e) => {
     if (e.key !== 'Tab') return;
     const focusable = containerRef.current?.querySelectorAll(
-      'button:not([disabled]), input, [tabindex]:not([tabindex="-1"])'
+      'button:not([disabled]), input, select, [tabindex]:not([tabindex="-1"])'
     );
     if (!focusable || focusable.length === 0) return;
     const first = focusable[0];

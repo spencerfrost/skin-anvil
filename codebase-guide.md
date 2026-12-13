@@ -98,7 +98,7 @@ network calls or server files exist.
   - `SkinEditorModal.jsx`: near-fullscreen overlay dialog; hosts
     `useSkinEditor`, initializes the document canvas from the displayed skin
     URL, handles Save/Cancel (dirty-confirm), Escape, Ctrl+Z / Ctrl+Shift+Z /
-    Ctrl+Y, single-key tool shortcuts (B/E/G/S/I, M, L, [ and ]), and focus
+    Ctrl+Y, single-key tool shortcuts (B/E/G/S/T/A/I, M, L, [ and ]), and focus
     management (tab trap; mouse clicks hand focus back to the dialog so Space
     keeps orbiting the model)
   - `PaintViewport3D.jsx`: editor-owned skinview3d viewer (static pose).
@@ -114,13 +114,16 @@ network calls or server files exist.
     that dims inactive-layer regions; same pointer painting flow
   - `EditorToolbar.jsx`: base/overlay layer toggle, mirror, undo/redo, save
   - `EditorPanel.jsx`: side panel with the tools (brush, eraser, bucket, shade,
-    eyedropper) and the options for the selected one (size, color, textures,
-    contrast, hue shift, fill mode and tolerance, recent and in-skin colors)
+    stamp, adjust, eyedropper) and the options for the selected one (size,
+    color, textures, contrast, hue shift, fill mode and tolerance, recent and
+    in-skin colors). `controls.jsx` holds its shared section and slider
+  - `AdjustPanel.jsx`: options of the Adjust tool (target part, color matching,
+    hue/saturation/brightness/contrast, automatic shading)
   - `PartVisibility.jsx`: mannequin over the 3D view that hides body parts; the
     raycaster ignores `visible`, so hidden parts are left out of its targets
-  - `TextureSwatch.jsx`: live preview of one brush texture
-  - `tapTools.js`: single-press actions shared by both views (bucket,
-    eyedropper, Alt+press to pick)
+  - `TextureSwatch.jsx`, `StampSwatch.jsx`: previews of a brush texture, a stamp
+  - `tapTools.js`: single-press actions shared by both views (bucket, stamp,
+    choosing the part to adjust, eyedropper, Alt+press to pick)
 
 ### Shared client constants
 - `client/src/constants/skinParts.js`
@@ -138,7 +141,13 @@ network calls or server files exist.
     skinview3d's UV layout: `faceAtPixel`, `getFaces`, `mirrorTexel`, and
     `detectModel` (same rule as skinview-utils' `inferModelType`)
 - `client/src/lib/colorShades.js`
-  - pure color math: hue-shifted shading, shade ramps, palette extraction
+  - pure color math: hue-shifted shading, shade ramps, palette extraction,
+    HSL and OKLab conversion
+- `client/src/lib/adjustments.js`
+  - whole-part adjustments. Color matching groups each part's colors into tones
+    and moves a tone only if the reference part has a similar one
+- `client/src/lib/stamps.js`
+  - stamp patterns and their placement; `band` stamps wrap around a part
 - `client/src/lib/brushTextures.js`
   - procedural brush textures; each maps texel position + seed to a shade index
 - `client/src/lib/sessionStore.js`
@@ -203,7 +212,11 @@ network calls or server files exist.
   the base layer: Minecraft renders that layer opaque, and transparent arm
   texels make viewers misdetect classic skins as slim.
 - Within a stroke, each texel's new color depends only on its pre-stroke color
-  and position, so overlapping stamps never compound or flicker.
+  and position, so overlapping brush marks never compound or flicker.
+- Adjust sliders always recompute from the document as it was when the
+  adjustment began, so they never compound, and the whole adjustment is one undo
+  step. Any other edit, undo, or change of part, layer, or mirroring ends it and
+  returns the sliders to neutral.
 - Saved paint is keyed by source skin URL and part (`''` for parts with no
   source), so swapping a part hides its paint and swapping back restores it.
   Replacing or deleting a painted skin removes its paint, behind a confirm.
@@ -242,6 +255,7 @@ Current tests live under `client/src/__tests__/`:
 - `skinFaces.test.js`: face map, mirroring, and model detection
 - `paintPersistence.test.js`: paint kept across part swaps, session storage
 - `shading.test.js`: color shades, palette extraction, brush textures
+- `adjustments.test.js`: color matching, shading, stamp placement
 - `useSkinEditor.test.jsx`: editing engine via `renderHook` with an in-memory 2D-context mock
 - `PaintViewport3D.test.jsx`: mocked skinview3d/three with scripted raycast hits (controls remap, layer/facing filters, stroke lifecycle)
 - `SkinEditorModal.test.jsx`: save/cancel/dirty-confirm, keyboard shortcuts
@@ -280,6 +294,7 @@ Notes:
   events into texels.
 - To add a brush texture, add it to `TEXTURES` and `LEVELS` in
   `lib/brushTextures.js` and to `TEXTURE_BUTTONS` in `EditorPanel.jsx`.
+- To add a stamp, add it to `STAMPS` in `lib/stamps.js`.
 - 3D interaction rules (raycast filtering, controls remap) live in
   `PaintViewport3D.jsx` — keep the front-facing + active-layer hit filter, and
   never recreate the viewer per stroke.

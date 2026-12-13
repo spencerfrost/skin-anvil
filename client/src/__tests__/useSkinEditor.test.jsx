@@ -449,4 +449,83 @@ describe('useSkinEditor', () => {
     expect(result.current.canUndo).toBe(true);
     expect(result.current.isDirty).toBe(true);
   });
+
+  it('recolors with keepShading, keeping lightness differences', () => {
+    const { result } = renderHook(() => useSkinEditor());
+    act(() => result.current.setColorHex('#808080'));
+    act(() => result.current.paintLine(8, 8, 8, 8));
+    act(() => result.current.setColorHex('#606060'));
+    act(() => result.current.paintLine(9, 8, 9, 8));
+    act(() => {
+      result.current.setTool(TOOLS.BUCKET);
+      result.current.setColorHex('#c04040');
+      result.current.updateOptions({ keepShading: true, fillTolerance: 20 });
+    });
+    act(() => result.current.fillAt(8, 8));
+    expect(pixelAt(lastCtx, 8, 8)).toEqual([192, 64, 64, 255]);
+    const darker = pixelAt(lastCtx, 9, 8);
+    expect(darker[0]).toBeLessThan(192);
+    expect(darker[0]).toBeGreaterThan(darker[2]);
+  });
+
+  it('stamps both sides when mirroring', () => {
+    const { result } = renderHook(() => useSkinEditor());
+    act(() => {
+      result.current.setTool(TOOLS.STAMP);
+      result.current.updateOptions({ stamp: 'eye', mirror: true });
+    });
+    act(() => result.current.fillAt(9, 12));
+    expect(pixelAt(lastCtx, 9, 12)).toEqual([255, 255, 255, 255]);
+    expect(pixelAt(lastCtx, 14, 12)).toEqual([255, 255, 255, 255]);
+    expect(pixelAt(lastCtx, 13, 12)).toEqual(pixelAt(lastCtx, 10, 12));
+  });
+
+  describe('adjust', () => {
+    const paintHead = (result) => {
+      act(() => result.current.setColorHex('#808080'));
+      act(() => {
+        result.current.beginStroke();
+        result.current.paintLine(8, 8, 8, 8);
+        result.current.commitStroke();
+      });
+    };
+    const red = () => pixelAt(lastCtx, 8, 8)[0];
+
+    it('works from the starting pixels, as one undo step', () => {
+      const { result } = renderHook(() => useSkinEditor());
+      paintHead(result);
+      act(() => result.current.adjust({ brightness: 10 }));
+      const once = red();
+      act(() => result.current.adjust({ brightness: 40 }));
+      act(() => result.current.adjust({ brightness: 10 }));
+      expect(red()).toBe(once);
+      expect(once).toBeGreaterThan(128);
+
+      act(() => result.current.undo());
+      expect(red()).toBe(128);
+      expect(result.current.adjustments.brightness).toBe(0);
+      expect(result.current.canUndo).toBe(true); // the pencil stroke
+    });
+
+    it('leaves no history when the sliders return to neutral', () => {
+      const { result } = renderHook(() => useSkinEditor());
+      paintHead(result);
+      act(() => result.current.adjust({ brightness: 10 }));
+      act(() => result.current.adjust({ brightness: 0 }));
+      act(() => result.current.undo());
+      expect(result.current.canUndo).toBe(false);
+      expect(red()).toBe(0);
+    });
+
+    it('starts over after a change of part, and only touches that part', () => {
+      const { result } = renderHook(() => useSkinEditor());
+      paintHead(result);
+      act(() => result.current.adjust({ brightness: 10 }));
+      const once = red();
+      act(() => result.current.setAdjustPart('Body'));
+      expect(result.current.adjustments.brightness).toBe(0);
+      act(() => result.current.adjust({ brightness: 40 }));
+      expect(red()).toBe(once);
+    });
+  });
 });

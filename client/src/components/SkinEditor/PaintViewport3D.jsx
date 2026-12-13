@@ -138,7 +138,8 @@ const PaintViewport3D = ({ editor }) => {
     const handleKeyDown = (e) => {
       if (e.code !== 'Space' || e.repeat) return;
       // Don't hijack Space when typing in a form control
-      if (['INPUT', 'TEXTAREA', 'BUTTON'].includes(e.target.tagName)) return;
+      if (['INPUT', 'TEXTAREA', 'BUTTON', 'SELECT'].includes(e.target.tagName))
+        return;
       e.preventDefault();
       spaceHeldRef.current = true;
       viewer.controls.mouseButtons.LEFT = MOUSE.ROTATE;
