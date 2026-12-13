@@ -2,6 +2,7 @@ import { Upload } from 'lucide-react';
 import PropTypes from 'prop-types';
 import { useState } from 'react';
 
+import CharacterPicker from './CharacterPicker';
 import PartSelector from './PartSelector';
 
 import searchIcon from '../assets/search.svg';
@@ -39,6 +40,7 @@ const SkinUploader = ({
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
   const [error, setError] = useState(null);
+  const [isPickerOpen, setIsPickerOpen] = useState(false);
   const serverOrigin = getServerOrigin();
   const showToast = useToast();
 
@@ -69,6 +71,17 @@ const SkinUploader = ({
       setError(error.message);
     }
     input.value = ''; // so picking the same file again is noticed
+  };
+
+  const handleCharacterPick = async (url) => {
+    setIsPickerOpen(false);
+    setError(null);
+    try {
+      await onUpload(index, url);
+    } catch (error) {
+      console.error('Error in handleCharacterPick:', error);
+      setError(error.message);
+    }
   };
 
   const handleSearch = async (event) => {
@@ -161,7 +174,7 @@ const SkinUploader = ({
             />
           </div>
         ) : (
-          <div className="flex items-center justify-center h-32 minecraft-card-content">
+          <div className="flex flex-col items-center justify-center gap-3 h-32 minecraft-card-content">
             <label className="cursor-pointer flex flex-col items-center">
               <input
                 type="file"
@@ -174,6 +187,19 @@ const SkinUploader = ({
                 Upload Skin
               </span>
             </label>
+            <Button
+              size="sm"
+              className="w-auto"
+              onClick={() => setIsPickerOpen(true)}
+            >
+              Choose a Character
+            </Button>
+            {isPickerOpen && (
+              <CharacterPicker
+                onPick={handleCharacterPick}
+                onClose={() => setIsPickerOpen(false)}
+              />
+            )}
           </div>
         )}
       </CardContent>

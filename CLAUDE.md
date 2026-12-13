@@ -56,6 +56,7 @@ Deployment is via `./deploy.sh` (self-hosted on this machine) — not something 
 - `client/src/lib/mergeProject.js` — client-side merge: project in, `{ url, pixels, model }` out (a PNG data URL, the same as pixels, and the arm width it was built for)
 - `client/src/lib/skinPixels.js` — reads skin images as 64x64 pixels (converts 64x32, scales down HD, rejects other sizes), picks the arm model, and merges parts, resizing arms between classic and slim
 - `client/src/constants/exampleSkins.js` — skins and part choices behind "Try an Example" (shown only while no skins are loaded)
+- `client/src/constants/characters.js` — ready-made skins offered by "Choose a Character" (`components/CharacterPicker.jsx`) in empty slots
 - `client/src/constants/skinParts.js` — canonical part names (`skinParts`), selector hit zones (`skinCoords`), preview draw map (`skinRegions`), and `skinTextureRegions` — the single source of truth for merge compositing rectangles
 - `client/src/hooks/useSkinEditor.js` — paint-editor engine: tools, layer mask, `version` counter, and an offscreen 64x64 document canvas that is only a working copy for the current stroke; each stroke is committed to the project
 - `client/src/components/SkinEditor/` — `SkinEditorModal` (overlay dialog, shortcuts), `PaintViewport3D` (editor-owned skinview3d viewer + three `Raycaster` painting; left-drag paints, right-drag/Space orbits), `TextureCanvas2D` (pixel-grid view), `EditorToolbar` (layer/mirror/history/done), `EditorPanel` (tools and brush options), `AdjustPanel` (whole-part color and shading)
@@ -69,7 +70,7 @@ Deployment is via `./deploy.sh` (self-hosted on this machine) — not something 
 - `server/src/config/config.js` — env-sensitive port, domain, CORS
 
 ### Runtime flow
-1. User uploads or fetches (by username/UUID) skins → normalized to 64x64 and stored as base64 data URLs in the project's `skins[index]`. A new skin only fills parts that have no skin yet. With nothing loaded, "Try an Example" loads four skins already mixed.
+1. User uploads skins, fetches them (by username/UUID), or picks ready-made characters → normalized to 64x64 and stored as base64 data URLs in the project's `skins[index]`. A new skin only fills parts that have no skin yet. With nothing loaded, "Try an Example" loads four skins already mixed.
 2. User clicks parts in `PartSelector` → `selectedParts[part] = skinIndex`.
 3. `mergeProject` immediately merges the skin (copying each part's `skinTextureRegions` rectangle from its source skin, and resizing arms that don't match the chosen model) and produces a PNG data URL.
 4. `MergedSkinViewer` renders that data URL live in 2D and 3D — no button press, no network call.

@@ -85,6 +85,10 @@ network calls or server files exist.
     blob→base64 conversion) — this is what keeps client-side compositing untainted
   - both normalize to 64x64 first (`lib/skinPixels.js`): 64x32 skins are
     converted, HD skins are scaled down, other sizes are rejected
+  - empty slots also offer "Choose a Character", which opens `CharacterPicker`
+- `client/src/components/CharacterPicker.jsx`
+  - native `<dialog>` with the ready-made skins; previews are drawn by
+    `SkinThumbnail.jsx` (front view, handles slim arms)
 - `client/src/components/PartSelector.js`
   - clickable part selection canvas and hit testing
 - `client/src/pages/SkinAnvil/components/SkinPreviewSection.jsx`
@@ -167,6 +171,11 @@ network calls or server files exist.
 - `client/src/constants/exampleSkins.js`
   - the skins and part choices behind "Try an Example", inlined as data URLs.
     The PNGs were exported from `showcase/src/skins/originals.ts`
+- `client/src/constants/characters.js`
+  - the ready-made skins in `CharacterPicker`. To add one, put a 64x64 PNG in
+    `client/src/assets/examples/` and list it here. The pirate, astronaut,
+    skeleton and ninja come from `skins/gemini/skins.py`, which writes to the
+    folder it is run from
 - `client/src/constants/baseColors.js`
   - the paint editor's preset colors: Minecraft's dyes and skin tones
 - `client/src/constants/skinLayers.js`
