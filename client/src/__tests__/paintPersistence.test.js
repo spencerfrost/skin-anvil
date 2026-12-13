@@ -13,15 +13,17 @@ describe('usePaintEdits', () => {
       ({ parts }) => usePaintEdits(SKINS, parts),
       { initialProps: { parts: { Head: 0, Body: 0 } } }
     );
-    act(() => result.current.savePaint('data:paint1', ['Head', 'Body']));
+    act(() =>
+      result.current.savePaint('data:paint1', ['Head', 'Body'], 'slim')
+    );
 
     // Swap the head to skin b, then save without touching it
     rerender({ parts: { Head: 1, Body: 0 } });
-    act(() => result.current.savePaint('data:paint2', ['Body']));
+    act(() => result.current.savePaint('data:paint2', ['Body'], 'default'));
 
     expect(result.current.paint['data:a']).toEqual({
-      Head: 'data:paint1', // still there for when the head is swapped back
-      Body: 'data:paint2',
+      Head: { url: 'data:paint1', model: 'slim' }, // still there for when the head is swapped back
+      Body: { url: 'data:paint2', model: 'default' },
     });
     expect(result.current.hasPaint('data:b')).toBe(false);
   });
@@ -39,12 +41,23 @@ describe('usePaintEdits', () => {
 
 describe('sessionStore', () => {
   it('round-trips a session without paint for unloaded skins', () => {
-    const paint = { 'data:a': { Head: 'data:p' }, 'data:gone': { Head: 'x' } };
-    saveSession({ skins: SKINS, selectedParts: { Head: 0 }, paint });
+    const Head = { url: 'data:p', model: 'slim' };
+    const paint = { 'data:a': { Head }, 'data:gone': { Head } };
+    const session = { skins: SKINS, selectedParts: { Head: 0 } };
+    saveSession({ ...session, paint, armModel: 'slim' });
     expect(loadSession()).toEqual({
-      skins: SKINS,
-      selectedParts: { Head: 0 },
-      paint: { 'data:a': { Head: 'data:p' } },
+      ...session,
+      paint: { 'data:a': { Head } },
+      armModel: 'slim',
+    });
+  });
+
+  it('reads paint saved before the arm model was recorded', () => {
+    const paint = { 'data:a': { Head: 'data:p' } };
+    saveSession({ skins: SKINS, selectedParts: {}, paint });
+    expect(loadSession()).toMatchObject({
+      paint: { 'data:a': { Head: { url: 'data:p', model: null } } },
+      armModel: null,
     });
   });
 
@@ -53,6 +66,7 @@ describe('sessionStore', () => {
       skins: [null, null, null, null],
       selectedParts: {},
       paint: {},
+      armModel: null,
     };
     localStorage.setItem('skin-anvil:session:v1', '{oops');
     expect(loadSession()).toEqual(empty);

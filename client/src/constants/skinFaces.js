@@ -25,7 +25,7 @@ const PART_BOXES = {
   'Right Pant': [4, 12, 4, LAYERS.OUTER],
 };
 
-const isArm = (part) => /Arm|Sleeve/.test(part);
+export const isArm = (part) => /Arm|Sleeve/.test(part);
 
 const buildFaceMap = (model) => {
   const faces = new Map(); // "part/side" -> face

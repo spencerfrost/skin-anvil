@@ -24,6 +24,8 @@ const SkinAnvilPage = () => {
   const {
     skins,
     selectedParts,
+    armModel,
+    setArmModel,
     handleSkinUpload,
     handleSkinDelete,
     handlePartSelection,
@@ -34,12 +36,15 @@ const SkinAnvilPage = () => {
   );
   const { mergedSkinUrl: originalSkinUrl } = useMergedSkinTexture(
     skins,
-    selectedParts
+    selectedParts,
+    undefined,
+    armModel
   );
-  const { mergedSkinUrl, error } = useMergedSkinTexture(
+  const { mergedSkinUrl, model, error } = useMergedSkinTexture(
     skins,
     selectedParts,
-    paint
+    paint,
+    armModel
   );
 
   const showToast = useToast();
@@ -48,8 +53,8 @@ const SkinAnvilPage = () => {
   const [draft, setDraft] = useState(loadDraft);
 
   useEffect(() => {
-    saveSession({ skins, selectedParts, paint });
-  }, [skins, selectedParts, paint]);
+    saveSession({ skins, selectedParts, paint, armModel });
+  }, [skins, selectedParts, paint, armModel]);
 
   // Reopen the editor where a refresh interrupted it, as long as the merge the
   // draft was painted on is still the current one.
@@ -87,7 +92,7 @@ const SkinAnvilPage = () => {
   }, []);
   const saveEdits = useCallback(
     (dataUrl, changedParts) => {
-      savePaint(dataUrl, changedParts);
+      savePaint(dataUrl, changedParts, model);
       closeEditor();
       showToast({
         title: 'Changes Saved!',
@@ -95,7 +100,7 @@ const SkinAnvilPage = () => {
         skinUrl: dataUrl,
       });
     },
-    [savePaint, closeEditor, showToast]
+    [savePaint, model, closeEditor, showToast]
   );
   const updateDraft = useCallback(
     (dataUrl) => {
@@ -124,6 +129,8 @@ const SkinAnvilPage = () => {
             />
             <SkinPreviewSection
               skinUrl={mergedSkinUrl}
+              model={model}
+              onModelChange={setArmModel}
               onEdit={mergedSkinUrl ? openEditor : undefined}
             />
           </div>
@@ -141,6 +148,7 @@ const SkinAnvilPage = () => {
           skinUrl={mergedSkinUrl}
           originalUrl={originalSkinUrl}
           draftUrl={draft?.dataUrl}
+          model={model}
           onSave={saveEdits}
           onCancel={closeEditor}
           onDraftChange={updateDraft}

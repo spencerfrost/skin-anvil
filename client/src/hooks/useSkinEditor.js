@@ -23,6 +23,7 @@ import {
   rgbToHsl,
   shadeColor,
 } from '../lib/colorShades';
+import { loadImage } from '../lib/loadImage';
 import {
   bresenhamLine,
   brushFootprint,
@@ -79,15 +80,6 @@ const DEFAULT_OPTIONS = {
   stamp: STAMPS[0].id,
   hiddenParts: [], // skinview3d body part names hidden in the 3D view
 };
-
-const loadImage = (url) =>
-  new Promise((resolve, reject) => {
-    const img = new Image();
-    img.onload = () => resolve(img);
-    img.onerror = () =>
-      reject(new Error('Failed to load skin into the editor'));
-    img.src = url;
-  });
 
 // Parts whose texture region differs between two full-skin ImageData.
 const diffParts = (a, b) =>
@@ -206,9 +198,13 @@ export const useSkinEditor = () => {
 
   // Loads `skinUrl` as the starting document. `originalUrl` is the same skin
   // without paint (what resetPaint returns to). `draftUrl` restores unsaved
-  // work as a single undoable step.
+  // work as a single undoable step. `model` is the arm width, detected if not
+  // given.
   const initFromUrl = useCallback(
-    async (skinUrl, { originalUrl = skinUrl, draftUrl = null } = {}) => {
+    async (
+      skinUrl,
+      { originalUrl = skinUrl, draftUrl = null, model: armModel = null } = {}
+    ) => {
       const [original, skin, draft] = await Promise.all(
         [originalUrl, skinUrl, draftUrl].map((url) => url && loadImage(url))
       );
@@ -234,7 +230,7 @@ export const useSkinEditor = () => {
       strokeSnapshotRef.current = null;
       endAdjustment();
       // Fixed for the session so painting can never flip the arm width
-      setModel(detectModel(start));
+      setModel(armModel ?? detectModel(start));
       settle();
     },
     [endAdjustment, getCtx, readDocument, settle]

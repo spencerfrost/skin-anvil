@@ -1,6 +1,7 @@
 import { X } from 'lucide-react';
 import PropTypes from 'prop-types';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { MODELS } from '../../constants/skinFaces';
 import { LAYERS } from '../../constants/skinLayers';
 import {
   MAX_BRUSH_SIZE,
@@ -58,11 +59,13 @@ const applyShortcut = (editor, key) => {
 // `skinUrl`, lets the user paint in 3D and 2D, and returns the edited PNG
 // data URL via onSave, along with the parts that differ from `originalUrl` (the
 // skin without paint). Unsaved work is reported through onDraftChange (null
-// when there is none) and can be handed back as `draftUrl`.
+// when there is none) and can be handed back as `draftUrl`. `model` is the arm
+// width of the skin.
 const SkinEditorModal = ({
   skinUrl,
   originalUrl,
   draftUrl,
+  model,
   onSave,
   onCancel,
   onDraftChange,
@@ -87,7 +90,7 @@ const SkinEditorModal = ({
 
   useEffect(() => {
     let cancelled = false;
-    initFromUrl(skinUrl, { originalUrl, draftUrl })
+    initFromUrl(skinUrl, { originalUrl, draftUrl, model })
       .then(() => !cancelled && setStatus('ready'))
       .catch(() => !cancelled && setStatus('error'));
     return () => {
@@ -255,6 +258,7 @@ SkinEditorModal.propTypes = {
   skinUrl: PropTypes.string.isRequired,
   originalUrl: PropTypes.string.isRequired,
   draftUrl: PropTypes.string,
+  model: PropTypes.oneOf(Object.values(MODELS)),
   onSave: PropTypes.func.isRequired,
   onCancel: PropTypes.func.isRequired,
   onDraftChange: PropTypes.func.isRequired,

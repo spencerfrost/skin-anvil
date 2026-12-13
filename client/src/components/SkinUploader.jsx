@@ -5,10 +5,22 @@ import { useState } from 'react';
 import PartSelector from './PartSelector';
 
 import Search from '../assets/search.svg?react';
+import { useToast } from '../hooks/useToast';
+import { loadImage } from '../lib/loadImage';
+import { getSkinScale, pixelsToUrl, readSkinPixels } from '../lib/skinPixels';
 import { getServerOrigin } from '../lib/utils';
 import { Button } from './ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from './ui/card';
 import { Input } from './ui/input';
+
+const readAsDataUrl = (blob) =>
+  new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () =>
+      reject(new Error('Unable to read the selected file.'));
+    reader.readAsDataURL(blob);
+  });
 
 const SkinUploader = ({
   index,
@@ -21,64 +33,53 @@ const SkinUploader = ({
   const [searchTerm, setSearchTerm] = useState('');
   const [error, setError] = useState(null);
   const serverOrigin = getServerOrigin();
+  const showToast = useToast();
 
-  const handleSkinUpload = (event) => {
-    try {
-      const file = event.target.files[0];
-      if (file) {
-        setError(null);
-        readFile(file, index, onUpload);
-      }
-    } catch (error) {
-      console.error('Error in handleSkinUpload:', error);
-      setError('Error uploading skin. Please try again.');
+  // Stores the skin as a data URL in the standard 64x64 layout
+  const addSkin = async (blob) => {
+    const url = await readAsDataUrl(blob);
+    const img = await loadImage(url);
+    const scale = getSkinScale(img);
+    const isStandard = img.width === 64 && img.height === 64;
+    onUpload(index, isStandard ? url : pixelsToUrl(readSkinPixels(img)));
+    if (scale > 1) {
+      showToast({
+        title: 'HD Skin Resized',
+        description: 'It was scaled down to 64x64, so some detail is lost.',
+      });
     }
   };
 
-  const handleSearch = async (event) => {
+  const handleSkinUpload = async (event) => {
+    const input = event.target;
+    const file = input.files[0];
+    if (!file) return;
+    setError(null);
     try {
-      event.preventDefault();
-      if (!searchTerm.trim()) return;
-      setError(null);
+      await addSkin(file);
+    } catch (error) {
+      console.error('Error in handleSkinUpload:', error);
+      setError(error.message);
+    }
+    input.value = ''; // so picking the same file again is noticed
+  };
 
-      const url = `${serverOrigin}/api/fetch-skin/${encodeURIComponent(searchTerm)}`;
-
+  const handleSearch = async (event) => {
+    event.preventDefault();
+    const name = searchTerm.trim();
+    if (!name) return;
+    setError(null);
+    try {
+      const url = `${serverOrigin}/api/fetch-skin/${encodeURIComponent(name)}`;
       const response = await fetch(url);
       if (!response.ok) {
         throw new Error(`Unable to fetch skin (${response.status})`);
       }
-      const blob = await response.blob();
-      const skinUrl = URL.createObjectURL(blob);
-
-      try {
-        const base64 = await convertBlobUrlToBase64(skinUrl);
-        onUpload(index, base64);
-        URL.revokeObjectURL(skinUrl);
-      } catch (error) {
-        console.error('Failed to convert blob to base64:', error);
-        setError('Error converting fetched skin data.');
-      }
+      await addSkin(await response.blob());
     } catch (error) {
       console.error('Error in handleSearch:', error);
       setError('Error searching for skin. Please try again.');
     }
-  };
-
-  const readFile = (file, index, onUpload) => {
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      try {
-        onUpload(index, e.target.result);
-      } catch (error) {
-        console.error('Error in onUpload callback:', error);
-        setError('Error processing uploaded skin.');
-      }
-    };
-    reader.onerror = (error) => {
-      console.error('FileReader error:', error);
-      setError('Unable to read the selected file.');
-    };
-    reader.readAsDataURL(file);
   };
 
   const handleDelete = () => {
@@ -99,19 +100,6 @@ const SkinUploader = ({
       console.error('Error in handleSearchInputChange:', error);
     }
   };
-
-  function convertBlobUrlToBase64(blobUrl) {
-    return fetch(blobUrl)
-      .then((response) => response.blob())
-      .then((blob) => {
-        return new Promise((resolve, reject) => {
-          const reader = new FileReader();
-          reader.onloadend = () => resolve(reader.result);
-          reader.onerror = reject;
-          reader.readAsDataURL(blob);
-        });
-      });
-  }
 
   return (
     <Card>

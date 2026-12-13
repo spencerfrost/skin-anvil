@@ -8,24 +8,23 @@ export const useSkinManagement = () => {
     () => loadSession().selectedParts
   );
 
-  const handleSkinUpload = useCallback(
-    (index, skin) => {
-      setSkins((prevSkins) => {
-        const newSkins = [...prevSkins];
-        newSkins[index] = skin;
-        return newSkins;
-      });
+  // Arm width picked by the user; null lets the source skins decide
+  const [armModel, setArmModel] = useState(() => loadSession().armModel);
 
-      if (index === 0 && !skins[0]) {
-        const newSelectedParts = {};
-        skinParts.forEach((part) => {
-          newSelectedParts[part] = 0;
-        });
-        setSelectedParts(newSelectedParts);
-      }
-    },
-    [skins]
-  );
+  const handleSkinUpload = useCallback((index, skin) => {
+    setSkins((prevSkins) => {
+      const newSkins = [...prevSkins];
+      newSkins[index] = skin;
+      return newSkins;
+    });
+
+    // Fill in parts that have no skin yet, keeping the choices already made
+    setSelectedParts((prevParts) =>
+      Object.fromEntries(
+        skinParts.map((part) => [part, prevParts[part] ?? index])
+      )
+    );
+  }, []);
 
   const handleSkinDelete = useCallback(
     (index) => {
@@ -35,8 +34,11 @@ export const useSkinManagement = () => {
         return newSkins;
       });
 
+      const isLastSkin = skins.every((skin, i) => i === index || skin === null);
+      if (isLastSkin) setArmModel(null);
+
       setSelectedParts((prevParts) => {
-        if (skins.every((skin, i) => i === index || skin === null)) {
+        if (isLastSkin) {
           return {};
         } else {
           const updatedParts = { ...prevParts };
@@ -76,6 +78,8 @@ export const useSkinManagement = () => {
   return {
     skins,
     selectedParts,
+    armModel,
+    setArmModel,
     handleSkinUpload,
     handleSkinDelete,
     handlePartSelection,

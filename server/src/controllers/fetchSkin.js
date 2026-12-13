@@ -1,7 +1,13 @@
 import fetch from 'node-fetch';
 
+const DASHED_UUID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 export default async function fetchSkin(req, res) {
-  const { name } = req.params;
+  // The skin service only accepts UUIDs without dashes
+  const name = DASHED_UUID.test(req.params.name)
+    ? req.params.name.replaceAll('-', '')
+    : req.params.name;
 
   // Input validation
   if (!name || !/^[a-zA-Z0-9_]+$/.test(name) || name.length > 36) {

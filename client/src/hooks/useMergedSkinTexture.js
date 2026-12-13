@@ -1,90 +1,82 @@
 import { useEffect, useState } from 'react';
-import { skinTextureRegions } from '../constants/skinParts';
+import { isArm } from '../constants/skinFaces';
+import { skinParts } from '../constants/skinParts';
+import { loadImage } from '../lib/loadImage';
+import {
+  chooseModel,
+  mergeParts,
+  pixelsToUrl,
+  readSkinPixels,
+} from '../lib/skinPixels';
 
 const NO_PAINT = {};
+const NO_SKIN = { mergedSkinUrl: null, model: null };
 
 /**
  * Composite the selected body parts from up to 4 source skins into a single
  * 64x64 skin texture, entirely in the browser. Returns a PNG data URL that can
- * be fed directly to the 2D/3D viewers.
+ * be fed directly to the 2D/3D viewers, and the arm model it was built for.
  *
  * Source skins are same-origin data URLs (see SkinUploader), so drawing them to
  * a canvas does not taint it and toDataURL() is safe.
  *
  * `paint` (see usePaintEdits) optionally replaces individual parts with their
- * painted versions, including parts that have no source skin.
+ * painted versions, including parts that have no source skin. `armModel` forces
+ * classic or slim arms; without it the source skins decide.
  */
 export const useMergedSkinTexture = (
   skins,
   selectedParts,
-  paint = NO_PAINT
+  paint = NO_PAINT,
+  armModel = null
 ) => {
-  const [mergedSkinUrl, setMergedSkinUrl] = useState(null);
+  const [merged, setMerged] = useState(NO_SKIN);
   const [error, setError] = useState(null);
 
   useEffect(() => {
     let cancelled = false;
 
-    const sources = Object.keys(skinTextureRegions).map((part) => [
+    const sources = skinParts.map((part) => [
       part,
       skins[selectedParts[part]] ?? '',
     ]);
 
     // Paint alone isn't a skin: something must still be selected
     if (sources.every(([, source]) => !source)) {
-      setMergedSkinUrl(null);
+      setMerged(NO_SKIN);
       setError(null);
       return;
     }
 
-    // [part, image URL] pairs to draw
     const entries = sources
-      .map(([part, source]) => [part, paint[source]?.[part] ?? source])
-      .filter(([, url]) => url);
+      .map(([part, source]) => ({
+        part,
+        ...(paint[source]?.[part] ?? { url: source }),
+      }))
+      .filter(({ url }) => url);
+    // Chosen from the unpainted sources, so painting never changes the model
+    const armSources = sources
+      .filter(([part, source]) => isArm(part) && source)
+      .map(([, source]) => source);
 
-    const loadImage = (src) =>
-      new Promise((resolve, reject) => {
-        const img = new Image();
-        img.onload = () => resolve(img);
-        img.onerror = () => reject(new Error('Failed to load skin image'));
-        img.src = src;
-      });
-
-    // Load only the source skins actually referenced by the selection.
-    const neededUrls = [...new Set(entries.map(([, url]) => url))];
+    // Load only the skins actually referenced by the selection.
+    const neededUrls = [
+      ...new Set([...entries.map(({ url }) => url), ...armSources]),
+    ];
 
     Promise.all(
-      neededUrls.map((url) => loadImage(url).then((img) => [url, img]))
+      neededUrls.map(async (url) => [url, readSkinPixels(await loadImage(url))])
     )
       .then((loaded) => {
         if (cancelled) return;
-
-        const images = new Map(loaded);
-
-        const canvas = document.createElement('canvas');
-        canvas.width = 64;
-        canvas.height = 64;
-        const ctx = canvas.getContext('2d');
-        ctx.imageSmoothingEnabled = false;
-
-        entries.forEach(([part, url]) => {
-          const img = images.get(url);
-          if (!img) return;
-          const { left, top, width, height } = skinTextureRegions[part];
-          ctx.drawImage(
-            img,
-            left,
-            top,
-            width,
-            height,
-            left,
-            top,
-            width,
-            height
-          );
-        });
-
-        setMergedSkinUrl(canvas.toDataURL('image/png'));
+        const pixels = new Map(loaded);
+        const model =
+          armModel ?? chooseModel(armSources.map((url) => pixels.get(url)));
+        const data = mergeParts(
+          entries.map((entry) => ({ ...entry, data: pixels.get(entry.url) })),
+          model
+        );
+        setMerged({ mergedSkinUrl: pixelsToUrl(data), model });
         setError(null);
       })
       .catch((err) => {
@@ -95,7 +87,7 @@ export const useMergedSkinTexture = (
     return () => {
       cancelled = true;
     };
-  }, [skins, selectedParts, paint]);
+  }, [skins, selectedParts, paint, armModel]);
 
-  return { mergedSkinUrl, error };
+  return { ...merged, error };
 };

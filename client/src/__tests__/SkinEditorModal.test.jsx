@@ -103,10 +103,14 @@ describe('SkinEditorModal', () => {
   });
 
   it('initializes the editor from the skin URL and renders both views', async () => {
-    await renderModal();
+    await renderModal({ model: 'slim' });
     expect(mockEditor.initFromUrl).toHaveBeenCalledWith(
       'data:image/png;base64,source',
-      { originalUrl: 'data:image/png;base64,original', draftUrl: undefined }
+      {
+        originalUrl: 'data:image/png;base64,original',
+        draftUrl: undefined,
+        model: 'slim',
+      }
     );
     expect(screen.getByRole('dialog')).toBeInTheDocument();
     expect(screen.getByTestId('paint-viewport-3d')).toBeInTheDocument();

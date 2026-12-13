@@ -1,6 +1,6 @@
 # Skin Anvil Codebase Guide
 
-Last updated: 2026-07-22
+Last updated: 2026-12-13
 
 ## Purpose
 This document is a high-signal map of the codebase for both human developers and LLM assistants.
@@ -50,15 +50,18 @@ network calls or server files exist.
 ## Core Modules You Should Know First
 ### Frontend state and behavior
 - `client/src/hooks/useSkinManagement.js`
-  - owns `skins` and `selectedParts`
+  - owns `skins`, `selectedParts`, and `armModel` (the user's classic/slim
+    choice; `null` lets the source skins decide)
+  - a new skin only fills parts that have no skin yet
   - handles upload/delete/part-selection state transitions
 - `client/src/hooks/useMergedSkinTexture.js`
   - composites the merged 64x64 skin in a canvas from `skins` + `selectedParts`
-  - re-runs automatically on every change; returns `{ mergedSkinUrl, error }`
-    where `mergedSkinUrl` is a PNG data URL (or `null` when nothing is selected)
+  - re-runs automatically on every change; returns
+    `{ mergedSkinUrl, model, error }` where `mergedSkinUrl` is a PNG data URL (or
+    `null` when nothing is selected) and `model` is the arm width it was built for
   - safe because all source skins are same-origin data URLs (no canvas taint)
 - `client/src/hooks/usePaintEdits.js`
-  - saved paint per source skin and part
+  - saved paint per source skin and part, with the arm model it was painted on
 - `client/src/hooks/useSkinEditor.js`
   - editing engine for the paint editor: owns the offscreen 64x64 "document
     canvas" (single source of truth while editing), tool/color/layer state,
@@ -71,6 +74,8 @@ network calls or server files exist.
   - file upload and username/UUID search fetch flow
   - both paths store skins as base64 data URLs (upload via FileReader, search via
     blob→base64 conversion) — this is what keeps client-side compositing untainted
+  - both normalize to 64x64 first (`lib/skinPixels.js`): 64x32 skins are
+    converted, HD skins are scaled down, other sizes are rejected
 - `client/src/components/PartSelector.js`
   - clickable part selection canvas and hit testing
 - `client/src/pages/SkinAnvil/components/SkinPreviewSection.jsx`
@@ -81,7 +86,8 @@ network calls or server files exist.
   - takes the merged-skin data URL, renders the 2D texture view, and downloads
     it directly via an `<a download>` link (no server involved)
 - `client/src/components/SkinViewer3D.js`
-  - skinview3d setup and lifecycle; optional `onEdit` prop renders the
+  - skinview3d setup and lifecycle; keeps one viewer and swaps its skin, so the
+    camera stays put. Hosts the Classic/Slim arm buttons; optional `onEdit` prop renders the
     "Paint / Edit" button that opens the editor modal
 - `client/src/components/OverlayScrollbar.jsx`
   - custom page scrollbar (mounted app-wide in `App.jsx`): a fixed, draggable
@@ -163,6 +169,9 @@ network calls or server files exist.
     and moves a tone only if the reference part has a similar one
 - `client/src/lib/stamps.js`
   - stamp patterns and their placement; `band` stamps wrap around a part
+- `client/src/lib/skinPixels.js`
+  - reads skin images as 64x64 pixels, and merges parts (`mergeParts`),
+    resizing arms between classic and slim
 - `client/src/lib/brushTextures.js`
   - procedural brush textures; each maps texel position + seed to a shade index
 - `client/src/lib/sessionStore.js`
@@ -201,7 +210,7 @@ network calls or server files exist.
 ## API Contract (Current)
 ### GET `/api/fetch-skin/:name`
 - proxies external skin service
-- validates `name` with strict regex and max length
+- validates `name` with strict regex and max length; UUIDs may have dashes
 - returns image bytes or 500 on failure
 
 ### GET `/api/health`
@@ -222,7 +231,10 @@ network calls or server files exist.
   0.156.1) so the editor's `Raycaster`/`CanvasTexture` share the single three
   instance skinview3d uses — a duplicate three would break `instanceof` checks
   inside raycasting. When bumping skinview3d, re-pin `three` to match.
-- The editor detects the arm model once on open and keeps it for the session.
+- A merged skin has one arm model: the user's choice, or slim only if every arm
+  and sleeve comes from a slim skin. Arms of the other model are resized during
+  the merge, so sources and paint are never changed by switching.
+- The editor takes the merge's arm model on open and keeps it for the session.
   Only texels on a rendered face are paintable, and the eraser is disabled on
   the base layer: Minecraft renders that layer opaque, and transparent arm
   texels make viewers misdetect classic skins as slim.

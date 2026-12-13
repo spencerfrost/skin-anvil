@@ -142,7 +142,7 @@ describe('SkinAnvil', () => {
       const source = skins[selectedParts.Head];
       if (!source) return { mergedSkinUrl: null, error: null };
       return {
-        mergedSkinUrl: paint?.[source]?.Head ?? `data:merged-${source}`,
+        mergedSkinUrl: paint?.[source]?.Head?.url ?? `data:merged-${source}`,
         error: null,
       };
     });

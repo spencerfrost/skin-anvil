@@ -8,10 +8,15 @@ import {
   CardTitle,
 } from '../../../components/ui/card';
 
-const SkinPreviewSection = ({ skinUrl, onEdit }) => (
+const SkinPreviewSection = ({ skinUrl, model, onModelChange, onEdit }) => (
   <div className="lg:col-span-1 order-1 lg:order-2">
     {skinUrl ? (
-      <SkinViewer3D skinUrl={skinUrl} onEdit={onEdit} />
+      <SkinViewer3D
+        skinUrl={skinUrl}
+        model={model}
+        onModelChange={onModelChange}
+        onEdit={onEdit}
+      />
     ) : (
       <Card className="w-full h-full">
         <CardHeader>
@@ -34,6 +39,8 @@ const SkinPreviewSection = ({ skinUrl, onEdit }) => (
 
 SkinPreviewSection.propTypes = {
   skinUrl: PropTypes.string,
+  model: PropTypes.string,
+  onModelChange: PropTypes.func,
   onEdit: PropTypes.func,
 };
 
