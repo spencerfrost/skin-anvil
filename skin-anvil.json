@@ -1,0 +1,63 @@
+{
+  "title": "Skin Anvil",
+  "slug": "skin-anvil",
+  "description": "A browser-based tool for merging body parts from multiple Minecraft skins and painting the result, with all image compositing and editing happening client-side and zero server round-trips.",
+  "liveUrl": "https://skinanvil.mrspinn.ca/",
+  "repoUrl": "",
+  "tech": [
+    "React",
+    "Vite",
+    "Three.js",
+    "skinview3d",
+    "Tailwind CSS",
+    "Radix UI",
+    "Express",
+    "Node.js",
+    "Vitest",
+    "Rollup"
+  ],
+  "coverImage": "/images/projects/skin-anvil.png",
+  "screenshots": [
+    "/images/projects/skin-anvil/landing.png",
+    "/images/projects/skin-anvil/merging.png",
+    "/images/projects/skin-anvil/result.png"
+  ],
+  "longDescription": "Skin Anvil lets you combine body parts from up to 4 Minecraft skins into one composite, then fine-tune it in a built-in paint editor before downloading. The interesting engineering is entirely client-side: a canvas compositor that recombines texture regions live, and a paint editor that raycasts against the actual skinview3d/Three.js 3D model so you can draw straight onto the rotating character.",
+  "goals": "Combining Minecraft skins normally means opening an external image editor and manually copy-pasting regions between skin files. Skin Anvil turns that into point-and-click: pick a body part, pick which of up to 4 loaded skins it comes from, and see the merged result immediately in 2D and 3D. Doing the compositing, painting, and downloading entirely in the browser (rather than sending images to a server) also meant there was no image-processing backend to build, secure, or scale.",
+  "role": ["Sole Developer (Full-Stack)"],
+  "techStack": "React 18 (migrated from Create React App to Vite partway through the project) with Tailwind CSS and a small set of Radix UI primitives (shadcn/ui-style: Radix + class-variance-authority + tailwind-merge) for the component layer. The 3D preview and paint viewport are built on skinview3d, a Minecraft-skin-specific wrapper around Three.js; `three` is pinned to the exact version skinview3d resolves internally so the editor's Raycaster and CanvasTexture operate against the same scene graph skinview3d renders, rather than a second, incompatible Three.js instance. All image work (merging and painting) runs in offscreen HTML canvases with no image library: merging copies pixel rectangles between canvases per a shared coordinate map, and painting mutates canvas pixel data directly through hand-written tool logic (Bresenham line rasterization, 4-connected flood fill, UV-to-texel mapping). The backend is a minimal Express app with exactly two routes: a proxy for username/UUID skin lookups (needed because browsers can't fetch cross-origin) and a health check; it also serves the built client in production. The server is bundled with Rollup/Babel rather than left as raw ESM, and the client and server are versioned/built independently but deployed together via a single shell script (`deploy.sh`) that lints, tests, builds, rsyncs to `/var/www/skin-anvil`, and restarts via pm2 and nginx. This project moved off CircleCI-based CI/CD to that self-hosted script, so there is currently no automated CI gate on pushes; `deploy.sh` is the only place tests and lint are enforced before a release. Testing is Vitest + Testing Library on the client only (~65 test cases across 9 files, covering the paint engine, raycasting/layer-filtering logic, and UI flows); there is no backend test suite.",
+  "features": [
+    {
+      "title": "Live client-side skin compositing",
+      "description": "Selecting a body part's source skin recomposites the full 64x64 output immediately in an offscreen canvas: no merge button, no request round-trip. A single constants module (`skinTextureRegions`) is the sole source of truth for every part's rectangle in the skin layout, so the clickable part selector, the 2D preview, and the compositor read from the same geometry and can't drift out of sync."
+    },
+    {
+      "title": "Paint directly on the 3D model via UV raycasting",
+      "description": "The paint editor casts a ray from the cursor into skinview3d's actual rendered scene, converts the hit's UV coordinate to a texture pixel, and writes to an offscreen 64x64 \"document canvas\" that both the 3D viewport and a 2D pixel-grid view render from. Because the skin's overlay layer is double-sided geometry, naive raycasting also reports hits on the inside walls facing away from the camera; hits are filtered to front-facing faces on the currently active layer so paint only ever lands where the user is actually looking."
+    },
+    {
+      "title": "Per-layer editing with full undo/redo",
+      "description": "Minecraft skins have an inner (base) and outer (jacket/sleeves/hat) layer occupying overlapping UV space. Each tool respects an active-layer pixel mask derived from the part-region map, so painting the jacket can't bleed onto the body underneath. Undo/redo is implemented as a capped stack (64 entries) of full-frame ImageData snapshots taken at stroke boundaries, with a byte-diff check so a stroke that ends up changing nothing doesn't pollute history."
+    }
+  ],
+  "challenges": [
+    {
+      "challenge": "Raycasting against a double-sided overlay mesh reported hits on the inside of the geometry, not just the visible outward-facing surface, so a paint stroke could land on a face pointed away from the camera: invisible to the user but still \"painted.\"",
+      "solution": "Filtered raycast hits by comparing the hit face's world-space normal against the ray direction (`dot < 0`) and rejecting any hit whose mesh name doesn't match the currently active layer. Combined with hiding the outer layer entirely while painting the inner layer, this guarantees a stroke only ever affects the surface actually visible to the user."
+    },
+    {
+      "challenge": "The paint editor's raycaster has to operate on the exact scene graph skinview3d builds internally, but skinview3d bundles its own Three.js usage, and a second, independently-installed Three.js instance would produce geometry/material objects that fail `instanceof` checks against the raycaster's expectations, breaking hit detection silently rather than with a clear error.",
+      "solution": "Pinned the project's own `three` dependency to the exact version skinview3d resolves, and documented in the codebase guide that this pin has to be re-checked any time skinview3d is bumped. This is a version-coupling constraint rather than something code alone enforces, so it's called out explicitly for future maintenance."
+    },
+    {
+      "challenge": "Fast mouse drags across the 3D model or 2D grid land in raycast/pointer-move events several texels apart, which would leave visible gaps in a stroke if each event only painted a single pixel. On the 3D view specifically, a drag that jumps from one UV island to a distant, unrelated one (e.g. flicking off one face onto another) shouldn't be interpolated as a straight line between them.",
+      "solution": "Interpolated between the previous and current hit with integer Bresenham line rasterization on every pointer-move. On the 3D viewport, consecutive hits are only treated as part of the same stroke (and thus interpolated) if they land on the same mesh object and stay within a capped texel distance (`MAX_STROKE_JUMP`); a jump beyond that resets the stroke anchor to a single point instead of drawing a line across unrelated geometry."
+    },
+    {
+      "challenge": "Keeping the merged skin's data URL canvas-safe: any source skin stored as a plain remote URL (rather than same-origin data) would taint the canvas the first time it's drawn, silently breaking every subsequent `getImageData`/`toDataURL` call used by both the merge compositor and the paint editor's save/undo/eyedropper.",
+      "solution": "Enforced a single invariant at the data-entry boundary instead of scattering defensive checks throughout the compositing and editing code: both upload (FileReader) and username/UUID search (fetch → blob → base64) paths normalize into same-origin data URLs before a skin ever enters app state, so nothing downstream needs to special-case its source."
+    }
+  ],
+  "learnings": "This project was the first time I worked directly with raycasting and UV mapping rather than treating a 3D library as a black box: figuring out why double-sided geometry produces back-face hits, and that raycasting ignores alpha entirely, only came from hitting that bug and reading into how Three.js's Raycaster actually intersects triangles. It also pushed me to reach for canvas pixel manipulation (ImageData, Bresenham, flood fill) instead of an image library, which was a useful exercise in writing exactly the pixel math needed rather than pulling in a dependency for a well-scoped problem. Architecturally, the project taught me the cost of a shared \"source of truth\" decision: because every part name and coordinate rectangle in the skin layout was funneled through one constants module from early on, later changes (adding the paint editor, deriving inner/outer layer masks) only had to read from that module rather than duplicate geometry knowledge. The alternative, learned from the pain of the original CRA-era version, was several near-identical coordinate maps drifting out of sync. Finally, migrating off Create React App to Vite and moving deployment off CircleCI to a local shell script were both exercises in recognizing when infrastructure has outlived what a small, single-maintainer project actually needs.",
+  "opensource": false
+}
