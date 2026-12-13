@@ -29,6 +29,8 @@ const PartSelector = ({
     img.src = skinUrl;
 
     img.onload = () => {
+      // Smoothing would blend in pixels from neighbouring parts of the texture
+      ctx.imageSmoothingEnabled = false;
       ctx.clearRect(0, 0, canvas.width, canvas.height);
 
       drawMainBody(ctx, img, 32, 0);
