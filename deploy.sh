@@ -86,7 +86,7 @@ deploy() {
     fail "There are uncommitted changes. Commit or stash them first."
   git checkout master
   git pull --ff-only origin master
-  git log -1 --format='Deploying %h: %s'
+  git --no-pager log -1 --format='Deploying %h: %s'
 
   # Building from a copy of the commit leaves the repo's node_modules alone,
   # so a running dev server isn't broken by the install
