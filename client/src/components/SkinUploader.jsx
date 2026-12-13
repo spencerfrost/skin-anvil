@@ -13,6 +13,13 @@ import { Button } from './ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from './ui/card';
 import { Input } from './ui/input';
 
+const SEARCH_ERROR = 'Error searching for skin. Please try again.';
+const SEARCH_ERRORS = {
+  400: 'Enter a valid username or UUID.',
+  404: 'No player found with that name or UUID.',
+  504: 'The skin service is taking too long. Please try again.',
+};
+
 const readAsDataUrl = (blob) =>
   new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -73,12 +80,13 @@ const SkinUploader = ({
       const url = `${serverOrigin}/api/fetch-skin/${encodeURIComponent(name)}`;
       const response = await fetch(url);
       if (!response.ok) {
-        throw new Error(`Unable to fetch skin (${response.status})`);
+        setError(SEARCH_ERRORS[response.status] ?? SEARCH_ERROR);
+        return;
       }
       await addSkin(await response.blob());
     } catch (error) {
       console.error('Error in handleSearch:', error);
-      setError('Error searching for skin. Please try again.');
+      setError(SEARCH_ERROR);
     }
   };
 

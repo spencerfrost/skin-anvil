@@ -32,7 +32,7 @@ npm run test:watch           # vitest watch mode
 npx vitest run PartSelector  # run a single test file
 ```
 
-There is no server test suite — backend controller behavior is currently untested.
+Server tests cover the skin lookup and use Node's built-in runner: `npm test --prefix server`.
 
 Server dev vs. prod:
 - `npm run dev --prefix server` runs `src/server.js` directly via nodemon.
@@ -78,7 +78,7 @@ Deployment is via `./deploy.sh` (local/self-hosted: git pull, install, lint, tes
 7. Skins, part selection, arm model, and paint autosave to localStorage (`client/src/lib/sessionStore.js`) and are restored on load.
 
 ### API
-- `GET /api/fetch-skin/:name` — proxies external skin lookup; strict regex + length validation on `name`; UUIDs may have dashes
+- `GET /api/fetch-skin/:name` — proxies external skin lookup; strict regex + length validation on `name`; UUIDs may have dashes; checks with Mojang that the player exists (the skin service returns a default skin for unknown players)
 - `GET /api/health` — health check
 
 (There is no merge, upload, or download endpoint — merging was moved fully client-side in July 2026.)

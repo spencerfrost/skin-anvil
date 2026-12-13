@@ -228,7 +228,11 @@ network calls or server files exist.
 ### GET `/api/fetch-skin/:name`
 - proxies external skin service
 - validates `name` with strict regex and max length; UUIDs may have dashes
-- returns image bytes or 500 on failure
+- asks Mojang whether the player exists first, because the skin service answers
+  unknown players with a default skin; if Mojang can't say, the lookup goes ahead
+- returns image bytes, or 400 (invalid name), 404 (no such player), 504 (skin
+  service timed out), or 502 (any other failure). `SkinUploader` shows a message
+  for each
 
 ### GET `/api/health`
 - health/status timestamp JSON

@@ -8,7 +8,8 @@
     "start": "node dist/server.mjs",
     "dev": "nodemon src/server.js",
     "build": "rollup -c",
-    "lint": "eslint ."
+    "lint": "eslint .",
+    "test": "node --test"
   },
   "keywords": [
     "minecraft",
