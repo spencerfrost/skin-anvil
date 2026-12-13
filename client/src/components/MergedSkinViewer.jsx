@@ -8,7 +8,7 @@ const MergedSkinViewer = ({ skinUrl }) => {
   const handleDownload = () => {
     const link = document.createElement('a');
     link.href = skinUrl;
-    link.download = `merged-skin-${Date.now()}.png`;
+    link.download = `skin-anvil-${Date.now()}.png`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
