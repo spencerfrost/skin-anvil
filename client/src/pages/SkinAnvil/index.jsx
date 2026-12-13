@@ -29,6 +29,7 @@ const SkinAnvilPage = () => {
     handleSkinUpload,
     handleSkinDelete,
     handlePartSelection,
+    loadExample,
   } = useSkinManagement();
   const { paint, savePaint, removePaint, hasPaint } = usePaintEdits(
     skins,
@@ -132,6 +133,9 @@ const SkinAnvilPage = () => {
               model={model}
               onModelChange={setArmModel}
               onEdit={mergedSkinUrl ? openEditor : undefined}
+              onLoadExample={
+                skins.every((skin) => !skin) ? loadExample : undefined
+              }
             />
           </div>
 

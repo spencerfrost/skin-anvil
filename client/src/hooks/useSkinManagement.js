@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { exampleParts, exampleSkins } from '../constants/exampleSkins';
 import { skinParts } from '../constants/skinParts';
 import { loadSession } from '../lib/sessionStore';
 
@@ -54,6 +55,13 @@ export const useSkinManagement = () => {
     [skins]
   );
 
+  // Replaces everything with the example skins, already mixed
+  const loadExample = useCallback(() => {
+    setSkins(exampleSkins);
+    setSelectedParts(exampleParts);
+    setArmModel(null);
+  }, []);
+
   const handlePartSelection = useCallback((part, skinIndex) => {
     setSelectedParts((prevParts) => ({
       ...prevParts,
@@ -83,5 +91,6 @@ export const useSkinManagement = () => {
     handleSkinUpload,
     handleSkinDelete,
     handlePartSelection,
+    loadExample,
   };
 };

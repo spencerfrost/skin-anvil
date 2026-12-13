@@ -81,7 +81,7 @@ network calls or server files exist.
 - `client/src/pages/SkinAnvil/components/SkinPreviewSection.jsx`
   - center grid column (between the uploader columns at `lg`); renders
     `SkinViewer3D` with the live merged-skin data URL, or a placeholder card
-    ("Select parts to preview your skin") while `mergedSkinUrl` is null
+    while `mergedSkinUrl` is null. With no skins loaded, the placeholder offers "Try an Example"
 - `client/src/components/MergedSkinViewer.js`
   - takes the merged-skin data URL, renders the 2D texture view, and downloads
     it directly via an `<a download>` link (no server involved)
@@ -151,6 +151,9 @@ network calls or server files exist.
   - `skinRegions`: per-part display draw map (used by PartSelector rendering)
   - `skinTextureRegions`: full-texture rectangles in the 64x64 skin PNG — the
     single source of truth for merge compositing (identity copy src→dest)
+- `client/src/constants/exampleSkins.js`
+  - the skins and part choices behind "Try an Example", inlined as data URLs.
+    The PNGs were exported from `showcase/src/skins/originals.ts`
 - `client/src/constants/baseColors.js`
   - the paint editor's preset colors: Minecraft's dyes and skin tones
 - `client/src/constants/skinLayers.js`

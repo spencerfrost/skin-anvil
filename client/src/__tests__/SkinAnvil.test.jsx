@@ -1,5 +1,7 @@
 // SkinAnvil.test.jsx
 import { fireEvent, render, screen } from '@testing-library/react';
+import { exampleSkins } from '../constants/exampleSkins';
+import { skinParts } from '../constants/skinParts';
 import SkinAnvil from '../pages/SkinAnvil';
 import { useMergedSkinTexture } from '../hooks/useMergedSkinTexture';
 import { loadDraft, saveDraft } from '../lib/sessionStore';
@@ -100,9 +102,29 @@ describe('SkinAnvil', () => {
 
     expect(screen.getByTestId('skin-preview-placeholder')).toBeInTheDocument();
     expect(
-      screen.getByText('Select parts to preview your skin')
+      screen.getByText('Add a skin to get started, or see how it works first')
     ).toBeInTheDocument();
     expect(screen.queryByTestId('skin-viewer-3d')).not.toBeInTheDocument();
+  });
+
+  test('loads the example mix', () => {
+    render(<SkinAnvil />);
+    fireEvent.click(screen.getByText('Try an Example'));
+
+    const [skins, parts] = useMergedSkinTexture.mock.lastCall;
+    expect(skins).toEqual(exampleSkins);
+    expect(skins.every((s) => s.startsWith('data:image/png'))).toBe(true);
+    expect(Object.keys(parts).sort()).toEqual([...skinParts].sort());
+  });
+
+  test('offers the example only while no skins are loaded', () => {
+    render(<SkinAnvil />);
+    fireEvent.click(screen.getAllByText('Upload Skin')[2]);
+
+    expect(screen.queryByText('Try an Example')).not.toBeInTheDocument();
+    expect(
+      screen.getByText('Select parts to preview your skin')
+    ).toBeInTheDocument();
   });
 
   test('renders the merged skin viewer live once a texture exists', () => {

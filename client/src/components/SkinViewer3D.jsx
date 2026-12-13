@@ -7,7 +7,7 @@ import { cn } from '../lib/utils';
 import { Button } from './ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from './ui/card';
 
-const ARM_BUTTONS = [
+const ARM_OPTIONS = [
   { model: MODELS.CLASSIC, label: 'Classic' },
   { model: MODELS.SLIM, label: 'Slim' },
 ];
@@ -66,53 +66,56 @@ const SkinViewer3D = ({ skinUrl, model, onModelChange, onEdit }) => {
 
   return (
     <Card className="w-full h-full">
-      <CardHeader className="flex flex-row items-center justify-between space-y-0">
-        <CardTitle>Interactive 3D Preview</CardTitle>
-        {onEdit && (
-          <Button size="sm" className="w-auto" onClick={onEdit}>
-            Paint / Edit
-          </Button>
-        )}
-      </CardHeader>
-      <CardContent className="relative p-1 bg-black h-[calc(100%-2.5rem)]">
-        <div
-          ref={containerRef}
-          className="w-full h-full flex items-center justify-center"
-        >
-          <canvas
-            ref={canvasRef}
-            data-testid="skin-viewer-canvas"
-            style={{
-              maxWidth: '100%',
-              maxHeight: '100%',
-              objectFit: 'contain',
-            }}
-          />
-        </div>
-        {onModelChange && (
+      <div className="flex h-full flex-col">
+        <CardHeader className="flex flex-row items-center justify-between space-y-0">
+          <CardTitle>Interactive 3D Preview</CardTitle>
+          {onEdit && (
+            <Button size="sm" className="w-auto" onClick={onEdit}>
+              Paint / Edit
+            </Button>
+          )}
+        </CardHeader>
+        <CardContent className="relative min-h-0 flex-1 p-1 bg-black">
+          {/* Sized without the canvas, which is sized to fit it: by width when
+            stacked, by the neighbouring columns at lg */}
           <div
-            className="absolute bottom-2 left-2 flex items-center gap-1"
-            role="group"
-            aria-label="Arm width"
+            ref={containerRef}
+            className="relative w-full aspect-square max-h-[70vh] lg:aspect-auto lg:h-full lg:max-h-none"
           >
-            {ARM_BUTTONS.map(({ model: option, label }) => (
-              <Button
-                key={option}
-                size="sm"
-                title={`${label} arms`}
-                aria-pressed={model === option}
-                className={cn(
-                  'w-auto',
-                  model === option && 'ring-2 ring-yellow-300'
-                )}
-                onClick={() => onModelChange(option)}
-              >
-                {label}
-              </Button>
-            ))}
+            <canvas
+              ref={canvasRef}
+              data-testid="skin-viewer-canvas"
+              className="absolute inset-0 m-auto"
+            />
           </div>
-        )}
-      </CardContent>
+          {onModelChange && (
+            <div
+              className="absolute bottom-2 left-2 flex h-6 border-2 border-black divide-x-2 divide-black outline outline-1 outline-white/30"
+              role="group"
+              aria-label="Arm width"
+            >
+              {ARM_OPTIONS.map(({ model: option, label }) => (
+                <button
+                  key={option}
+                  type="button"
+                  title={`${label} arms`}
+                  aria-pressed={model === option}
+                  className={cn(
+                    'flex items-center px-2 font-minecraft text-sm leading-none transition-colors',
+                    'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white',
+                    model === option
+                      ? 'bg-neutral-500 text-white'
+                      : 'bg-neutral-800/70 text-white/60 hover:bg-neutral-700 hover:text-white'
+                  )}
+                  onClick={() => onModelChange(option)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
+        </CardContent>
+      </div>
     </Card>
   );
 };
