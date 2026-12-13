@@ -27,6 +27,19 @@ export const hslToRgb = ([h, s, l]) => {
   return [channel(0), channel(8), channel(4)];
 };
 
+// HSV, for the color picker: every hue is at full strength at s = v = 1
+export const rgbToHsv = ([r, g, b]) => {
+  const v = Math.max(r, g, b) / 255;
+  const s = v === 0 ? 0 : 1 - Math.min(r, g, b) / 255 / v;
+  return [rgbToHsl([r, g, b])[0], s, v];
+};
+
+export const hsvToRgb = ([h, s, v]) => {
+  const l = v * (1 - s / 2);
+  const range = Math.min(l, 1 - l);
+  return hslToRgb([h, range === 0 ? 0 : (v - l) / range, l]);
+};
+
 const toLinear = (c) =>
   c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
 const toGamma = (c) =>

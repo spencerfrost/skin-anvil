@@ -209,6 +209,12 @@ describe('SkinEditorModal', () => {
     expect(screen.getByRole('dialog')).toHaveFocus();
   });
 
+  it('offers named base colors', async () => {
+    await renderModal();
+    fireEvent.click(screen.getByLabelText('Use color Red'));
+    expect(mockEditor.setColorHex).toHaveBeenLastCalledWith('#b02e26');
+  });
+
   it('reports a draft only while there are unsaved strokes', async () => {
     const { onDraftChange } = await renderModal();
     expect(onDraftChange).toHaveBeenLastCalledWith(null);

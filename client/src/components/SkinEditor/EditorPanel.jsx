@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import PropTypes from 'prop-types';
 import { useMemo } from 'react';
+import { DYE_COLORS, SKIN_TONES } from '../../constants/baseColors';
 import {
   FILL_MODES,
   MAX_BRUSH_SIZE,
@@ -26,6 +27,7 @@ import { cn } from '../../lib/utils';
 import { Button } from '../ui/button';
 import { Tooltip } from '../ui/tooltip';
 import AdjustPanel from './AdjustPanel';
+import ColorPicker from './ColorPicker';
 import { Section, SELECTED, Slider } from './controls';
 import StampSwatch from './StampSwatch';
 import TextureSwatch from './TextureSwatch';
@@ -80,30 +82,43 @@ const DIRECTION_BUTTONS = [
   { direction: 'lighten', label: 'Lighten', Icon: Sun },
 ];
 
+const BASE_COLORS = [...DYE_COLORS, ...SKIN_TONES];
+
 const BRUSH_SIZES = Array.from({ length: MAX_BRUSH_SIZE }, (_, i) => i + 1);
 
+// Colors are hex strings, or { hex, name } when they have a name
 const ColorRow = ({ colors, selected, onPick }) => (
   <div className="grid grid-cols-8 gap-1">
-    {colors.map((hex, i) => (
-      <button
-        // Ramps of very dark or light colors can repeat a shade
-        key={`${hex}-${i}`}
-        type="button"
-        title={hex}
-        aria-label={`Use color ${hex}`}
-        onClick={() => onPick(hex)}
-        className={cn(
-          'aspect-square border-2 border-black',
-          hex === selected && SELECTED
-        )}
-        style={{ backgroundColor: hex }}
-      />
-    ))}
+    {colors
+      .map((color) => (color.hex ? color : { hex: color, name: color }))
+      .map(({ hex, name }, i) => (
+        <button
+          // Ramps of very dark or light colors can repeat a shade
+          key={`${hex}-${i}`}
+          type="button"
+          title={name}
+          aria-label={`Use color ${name}`}
+          onClick={() => onPick(hex)}
+          className={cn(
+            'aspect-square border-2 border-black',
+            hex === selected && SELECTED
+          )}
+          style={{ backgroundColor: hex }}
+        />
+      ))}
   </div>
 );
 
 ColorRow.propTypes = {
-  colors: PropTypes.arrayOf(PropTypes.string).isRequired,
+  colors: PropTypes.arrayOf(
+    PropTypes.oneOfType([
+      PropTypes.string,
+      PropTypes.shape({
+        hex: PropTypes.string.isRequired,
+        name: PropTypes.string.isRequired,
+      }),
+    ])
+  ).isRequired,
   selected: PropTypes.string.isRequired,
   onPick: PropTypes.func.isRequired,
 };
@@ -287,15 +302,12 @@ const EditorPanel = ({ editor }) => {
       {usesColor && (
         <Section title="Color">
           <div className="flex flex-col gap-2">
-            <input
-              type="color"
-              aria-label="Paint color"
-              title="Paint color"
-              value={colorHex}
-              onChange={(e) => setColorHex(e.target.value)}
-              className="h-9 w-full cursor-pointer border-2 border-black bg-transparent p-0"
-              data-testid="color-input"
+            <ColorRow
+              colors={BASE_COLORS}
+              selected={colorHex}
+              onPick={setColorHex}
             />
+            <ColorPicker colorHex={colorHex} onChange={setColorHex} />
             <ColorRow
               colors={shades}
               selected={colorHex}

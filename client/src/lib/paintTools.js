@@ -113,3 +113,12 @@ export const hexToRgba = (hex) => {
 // [r, g, b, ...] -> '#rrggbb'
 export const rgbaToHex = ([r, g, b]) =>
   `#${((1 << 24) | (r << 16) | (g << 8) | b).toString(16).slice(1)}`;
+
+// Typed text -> '#rrggbb', or null if it isn't a hex color. The # is optional.
+export const parseHex = (text, { allowShort = false } = {}) => {
+  const digits = text.trim().replace(/^#/, '').toLowerCase();
+  if (/^[0-9a-f]{6}$/.test(digits)) return `#${digits}`;
+  if (allowShort && /^[0-9a-f]{3}$/.test(digits))
+    return `#${digits.replace(/./g, '$&$&')}`;
+  return null;
+};

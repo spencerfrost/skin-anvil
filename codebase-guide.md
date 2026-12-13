@@ -130,6 +130,10 @@ network calls or server files exist.
     hue/saturation/brightness/contrast, automatic shading)
   - `PartVisibility.jsx`: mannequin over the 3D view that hides body parts; the
     raycaster ignores `visible`, so hidden parts are left out of its targets
+  - `ColorPicker.jsx`: pop-out with a shade grid, hue slider, and hex field
+    (fixed-position so the scrolling panel doesn't clip it). Keeps its own HSV
+    so the hue survives passing through gray or black; the hex field stops key
+    events, since hex digits are also tool shortcuts
   - `TextureSwatch.jsx`, `StampSwatch.jsx`: previews of a brush texture, a stamp
   - `tapTools.js`: single-press actions shared by both views (bucket, stamp,
     choosing the part to adjust, eyedropper, Alt+press to pick)
@@ -141,6 +145,8 @@ network calls or server files exist.
   - `skinRegions`: per-part display draw map (used by PartSelector rendering)
   - `skinTextureRegions`: full-texture rectangles in the 64x64 skin PNG — the
     single source of truth for merge compositing (identity copy src→dest)
+- `client/src/constants/baseColors.js`
+  - the paint editor's preset colors: Minecraft's dyes and skin tones
 - `client/src/constants/skinLayers.js`
   - derives inner/outer layer part groupings and `partAtPixel`/`layerAtPixel`
     helpers from `skinTextureRegions`; layer ids ('inner'/'outer') match
@@ -268,6 +274,7 @@ Current tests live under `client/src/__tests__/`:
 - `useSkinEditor.test.jsx`: editing engine via `renderHook` with an in-memory 2D-context mock
 - `PaintViewport3D.test.jsx`: mocked skinview3d/three with scripted raycast hits (controls remap, layer/facing filters, stroke lifecycle)
 - `ToastProvider.test.jsx`: toast lifecycle, limit, download confirmation
+- `ColorPicker.test.jsx`: shade, hue and hex input, HSV conversion
 - `Tooltip.test.jsx`: hover, keyboard focus, disabled buttons
 - `SkinEditorModal.test.jsx`: save/cancel/dirty-confirm, keyboard shortcuts
 
