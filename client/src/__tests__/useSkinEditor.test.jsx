@@ -1,6 +1,7 @@
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LAYERS } from '../constants/skinLayers';
+import { TEXTURES } from '../lib/brushTextures';
 import { TOOLS, useSkinEditor } from '../hooks/useSkinEditor';
 
 // In-memory 2D context mock backed by a real pixel buffer, so the hook's
@@ -137,21 +138,20 @@ describe('useSkinEditor', () => {
     expect(pixelAt(lastCtx, 40, 8)).toEqual([0, 255, 0, 255]);
   });
 
-  it('erases to transparency', () => {
+  it('erases the overlay to transparency but leaves the base layer alone', () => {
     const { result } = renderHook(() => useSkinEditor());
-    act(() => {
-      result.current.setColorHex('#ff0000');
-    });
-    act(() => {
-      result.current.paintLine(8, 8, 8, 8);
-    });
-    act(() => {
-      result.current.setTool(TOOLS.ERASER);
-    });
-    act(() => {
-      result.current.paintLine(8, 8, 8, 8);
-    });
-    expect(pixelAt(lastCtx, 8, 8)).toEqual([0, 0, 0, 0]);
+    const paintBoth = () => {
+      act(() => result.current.setActiveLayer(LAYERS.INNER));
+      act(() => result.current.paintLine(8, 8, 8, 8)); // Head
+      act(() => result.current.setActiveLayer(LAYERS.OUTER));
+      act(() => result.current.paintLine(40, 8, 40, 8)); // Hat
+    };
+    act(() => result.current.setColorHex('#ff0000'));
+    paintBoth();
+    act(() => result.current.setTool(TOOLS.ERASER));
+    paintBoth();
+    expect(pixelAt(lastCtx, 8, 8)).toEqual([255, 0, 0, 255]);
+    expect(pixelAt(lastCtx, 40, 8)).toEqual([0, 0, 0, 0]);
   });
 
   it('bucket-fills within the seed part on the active layer only', () => {
@@ -162,7 +162,8 @@ describe('useSkinEditor', () => {
     act(() => {
       result.current.fillAt(8, 8); // Head rect: 0,0,32,16
     });
-    expect(pixelAt(lastCtx, 0, 0)).toEqual([0, 0, 255, 255]);
+    expect(pixelAt(lastCtx, 0, 0)).toEqual([0, 0, 0, 0]); // unused corner
+    expect(pixelAt(lastCtx, 0, 8)).toEqual([0, 0, 255, 255]);
     expect(pixelAt(lastCtx, 31, 15)).toEqual([0, 0, 255, 255]);
     expect(pixelAt(lastCtx, 32, 0)).toEqual([0, 0, 0, 0]); // Hat rect untouched
     // fillAt on the wrong layer is a no-op
@@ -293,5 +294,111 @@ describe('useSkinEditor', () => {
   it('exports the document canvas as a PNG data URL', () => {
     const { result } = renderHook(() => useSkinEditor());
     expect(result.current.toDataURL()).toBe('data:image/png;base64,edited');
+  });
+
+  it('ignores undo during a stroke', () => {
+    const { result } = renderHook(() => useSkinEditor());
+    const alphas = () => [9, 10].map((x) => pixelAt(lastCtx, x, 9)[3]);
+    act(() => {
+      result.current.beginStroke();
+      result.current.paintLine(9, 9, 9, 9);
+      result.current.commitStroke();
+    });
+    act(() => {
+      result.current.beginStroke();
+      result.current.paintLine(10, 9, 10, 9);
+      result.current.undo();
+    });
+    expect(alphas()).toEqual([255, 255]);
+    act(() => result.current.commitStroke());
+    act(() => result.current.undo());
+    expect(alphas()).toEqual([255, 0]);
+    act(() => result.current.undo());
+    expect(alphas()).toEqual([0, 0]);
+  });
+
+  it('clips larger brushes to the face under the pointer', () => {
+    const { result } = renderHook(() => useSkinEditor());
+    act(() => result.current.updateOptions({ brushSize: 3 }));
+    act(() => result.current.paintLine(8, 8, 8, 8)); // corner of head front
+    expect(pixelAt(lastCtx, 9, 9)[3]).toBe(255);
+    expect(pixelAt(lastCtx, 7, 8)[3]).toBe(0); // head right
+    expect(pixelAt(lastCtx, 8, 7)[3]).toBe(0); // head top
+  });
+
+  it('mirrors strokes onto the opposite limb, textures included', () => {
+    const { result } = renderHook(() => useSkinEditor());
+    act(() =>
+      result.current.updateOptions({ mirror: true, texture: TEXTURES.SPECKLE })
+    );
+    act(() => result.current.paintLine(44, 20, 47, 20)); // right arm front
+    for (let i = 0; i < 4; i++) {
+      const painted = pixelAt(lastCtx, 44 + i, 20);
+      expect(painted[3]).toBe(255);
+      expect(pixelAt(lastCtx, 39 - i, 52)).toEqual(painted); // left arm front
+    }
+  });
+
+  it('fills with several shades, and can refill them using tolerance', () => {
+    const { result } = renderHook(() => useSkinEditor());
+    const faceColors = () => {
+      const colors = new Set();
+      for (let y = 8; y < 16; y++) {
+        for (let x = 8; x < 16; x++) colors.add(`${pixelAt(lastCtx, x, y)}`);
+      }
+      return colors.size;
+    };
+    act(() => result.current.updateOptions({ texture: TEXTURES.SPECKLE }));
+    act(() => result.current.fillAt(8, 8));
+    expect(faceColors()).toBeGreaterThan(2);
+    act(() =>
+      result.current.updateOptions({
+        texture: TEXTURES.FLAT,
+        fillTolerance: 50,
+      })
+    );
+    act(() => result.current.fillAt(8, 8));
+    expect(faceColors()).toBe(1);
+  });
+
+  it('shades each pixel once per stroke and skips transparent pixels', () => {
+    const { result } = renderHook(() => useSkinEditor());
+    act(() => result.current.setColorHex('#808080'));
+    act(() => result.current.paintLine(8, 8, 8, 8));
+    act(() => result.current.setTool(TOOLS.SHADE));
+    act(() => {
+      result.current.beginStroke();
+      result.current.paintLine(8, 8, 9, 8);
+    });
+    const once = pixelAt(lastCtx, 8, 8);
+    expect(once[0]).toBeLessThan(128);
+    act(() => {
+      result.current.paintLine(9, 8, 8, 8);
+      result.current.commitStroke();
+    });
+    expect(pixelAt(lastCtx, 8, 8)).toEqual(once);
+    expect(pixelAt(lastCtx, 9, 8)).toEqual([0, 0, 0, 0]);
+  });
+
+  it('tracks recent and in-skin colors', () => {
+    const { result } = renderHook(() => useSkinEditor());
+    act(() => result.current.setColorHex('#ff0000'));
+    act(() => {
+      result.current.beginStroke();
+      result.current.paintLine(8, 8, 8, 8);
+      result.current.commitStroke();
+    });
+    expect(result.current.recentColors).toEqual(['#ff0000']);
+    expect(result.current.skinColors).toEqual(['#ff0000']);
+  });
+
+  it('keeps the tool when picking with keepTool', () => {
+    const { result } = renderHook(() => useSkinEditor());
+    act(() => result.current.paintLine(8, 8, 8, 8));
+    act(() => result.current.setTool(TOOLS.SHADE));
+    act(() => {
+      result.current.pickColorAt(8, 8, { keepTool: true });
+    });
+    expect(result.current.tool).toBe(TOOLS.SHADE);
   });
 });

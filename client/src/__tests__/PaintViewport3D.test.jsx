@@ -79,6 +79,9 @@ const makeHit = (name, texelX, texelY, facing = -1) => ({
 
 const makeEditor = () => ({
   getDocumentCanvas: vi.fn(() => document.createElement('canvas')),
+  renderTo: vi.fn(),
+  setHover: vi.fn(),
+  model: 'default',
   version: 0,
   tool: 'pencil',
   activeLayer: 'inner',
@@ -128,7 +131,9 @@ describe('PaintViewport3D', () => {
     expect(viewers).toHaveLength(1);
     const viewer = viewers[0];
     expect(viewer.animation).toBeNull();
-    expect(viewer.loadSkin).toHaveBeenCalled();
+    expect(viewer.loadSkin).toHaveBeenCalledWith(expect.anything(), {
+      model: 'default',
+    });
     // Live texture bound to the document canvas
     expect(viewer.playerObject.skin.map).not.toBeNull();
     // Left mouse reserved for painting; right rotates
@@ -223,7 +228,47 @@ describe('PaintViewport3D', () => {
 
     editor.tool = 'eyedropper';
     firePointer(canvas, 'pointerdown', { button: 0, clientX: 50, clientY: 50 });
-    expect(editor.pickColorAt).toHaveBeenCalledWith(8, 8);
+    expect(editor.pickColorAt).toHaveBeenCalledWith(8, 8, { keepTool: false });
+
+    editor.tool = 'pencil';
+    firePointer(canvas, 'pointerdown', {
+      button: 0,
+      clientX: 50,
+      clientY: 50,
+      altKey: true,
+    });
+    expect(editor.pickColorAt).toHaveBeenLastCalledWith(8, 8, {
+      keepTool: true,
+    });
+    expect(editor.paintLine).not.toHaveBeenCalled();
+  });
+
+  it('never draws a line between two faces of the same box', () => {
+    const editor = makeEditor();
+    const { container } = render(<PaintViewport3D editor={editor} />);
+    const canvas = getCanvas(container);
+
+    mockHits = [makeHit('inner', 15, 2)]; // head top
+    firePointer(canvas, 'pointerdown', { button: 0, clientX: 50, clientY: 50 });
+    mockHits = [makeHit('inner', 21, 8)]; // head left, within 10 texels
+    firePointer(canvas, 'pointermove', { clientX: 55, clientY: 50 });
+    expect(editor.paintLine).toHaveBeenLastCalledWith(21, 8, 21, 8);
+  });
+
+  it('previews the brush on hover but not while orbiting', () => {
+    const editor = makeEditor();
+    const { container } = render(<PaintViewport3D editor={editor} />);
+    const canvas = getCanvas(container);
+
+    mockHits = [makeHit('inner', 8, 8)];
+    firePointer(canvas, 'pointermove', { clientX: 50, clientY: 50 });
+    expect(editor.setHover).toHaveBeenLastCalledWith({ x: 8, y: 8 });
+    firePointer(canvas, 'pointermove', {
+      clientX: 50,
+      clientY: 50,
+      buttons: 2,
+    });
+    expect(editor.setHover).toHaveBeenLastCalledWith(null);
   });
 
   it('suppresses painting and enables left-orbit while Space is held', () => {

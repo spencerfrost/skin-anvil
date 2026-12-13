@@ -9,40 +9,43 @@ import {
   TOUCH,
   Vector2,
 } from 'three';
-import { TOOLS } from '../../hooks/useSkinEditor';
-import { uvToTexel } from '../../lib/paintTools';
+import { faceAtPixel } from '../../constants/skinFaces';
+import { TEXTURE_SIZE, uvToTexel } from '../../lib/paintTools';
+import { applyTapTool } from './tapTools';
 
-// Strokes crossing more than this many texels between samples are treated as
-// jumps across UV islands (e.g. dragging off one face onto another) and the
-// Bresenham anchor resets instead of smearing a line between them.
-const MAX_STROKE_JUMP = 10;
+// Fast drags are raycast at intermediate points at most this many screen
+// pixels apart, so strokes follow the model's surface across box edges.
+const SAMPLE_SPACING = 6;
+const MAX_SAMPLES = 32;
 
 // Interactive 3D viewport for the skin editor. Owns its own skinview3d
 // viewer (static pose, no walking animation) whose texture is a live
-// CanvasTexture of the editor's document canvas. Left-drag paints via UV
+// CanvasTexture showing the document canvas plus the brush preview. Left-drag paints via UV
 // raycasting; right-drag (or Space + left-drag) orbits; wheel zooms.
 const PaintViewport3D = ({ editor }) => {
   const canvasRef = useRef(null);
   const containerRef = useRef(null);
   const viewerRef = useRef(null);
   const textureRef = useRef(null);
+  const displayCanvasRef = useRef(null);
   const raycasterRef = useRef(null);
   const paintingRef = useRef(false);
-  const lastHitRef = useRef(null);
+  const lastTexelRef = useRef(null);
+  const lastPointRef = useRef(null);
   const spaceHeldRef = useRef(false);
   const editorRef = useRef(editor);
   editorRef.current = editor;
   const [ready, setReady] = useState(false);
 
-  // Raycasts a pointer event against the player model and returns the hit
-  // texel on the active layer, or null.
-  const raycastEvent = useCallback((e) => {
+  // Raycasts a client-space point against the player model and returns the
+  // hit texel on the active layer, or null.
+  const raycastPoint = useCallback((clientX, clientY) => {
     const viewer = viewerRef.current;
     if (!viewer) return null;
     const rect = canvasRef.current.getBoundingClientRect();
     const ndc = new Vector2(
-      ((e.clientX - rect.left) / rect.width) * 2 - 1,
-      -((e.clientY - rect.top) / rect.height) * 2 + 1
+      ((clientX - rect.left) / rect.width) * 2 - 1,
+      -((clientY - rect.top) / rect.height) * 2 + 1
     );
     const raycaster = raycasterRef.current;
     raycaster.setFromCamera(ndc, viewer.camera);
@@ -60,8 +63,7 @@ const PaintViewport3D = ({ editor }) => {
         .transformDirection(h.object.matrixWorld);
       return worldNormal.dot(raycaster.ray.direction) < 0;
     });
-    if (!hit) return null;
-    return { texel: uvToTexel(hit.uv), objectId: hit.object.uuid };
+    return hit ? uvToTexel(hit.uv) : null;
   }, []);
 
   // Create the viewer once for the lifetime of the modal.
@@ -91,12 +93,19 @@ const PaintViewport3D = ({ editor }) => {
     viewer.cameraLight.intensity = 2;
     viewer.background = '#000000';
 
-    // Synchronous when given a canvas; also auto-detects slim models.
-    viewer.loadSkin(editorRef.current.getDocumentCanvas());
+    // Synchronous when given a canvas. The arm width is the editor's call, so
+    // the rendered model always matches its face map.
+    viewer.loadSkin(editorRef.current.getDocumentCanvas(), {
+      model: editorRef.current.model,
+    });
 
-    // Replace the viewer's internal texture copy with a live view of the
-    // document canvas, mirroring skinview3d's own texture settings.
-    const texture = new CanvasTexture(editorRef.current.getDocumentCanvas());
+    // Replace the viewer's internal texture copy with our display canvas,
+    // mirroring skinview3d's own texture settings.
+    const displayCanvas = document.createElement('canvas');
+    displayCanvas.width = TEXTURE_SIZE;
+    displayCanvas.height = TEXTURE_SIZE;
+    displayCanvasRef.current = displayCanvas;
+    const texture = new CanvasTexture(displayCanvas);
     texture.magFilter = NearestFilter;
     texture.minFilter = NearestFilter;
     viewer.playerObject.skin.map = texture;
@@ -149,13 +158,14 @@ const PaintViewport3D = ({ editor }) => {
     };
   }, []);
 
-  // Refresh the GPU texture whenever the document canvas changes (edits from
-  // either view, undo/redo, init).
+  // Refresh the GPU texture whenever the document (edits from either view,
+  // undo/redo, init) or the brush preview changes.
+  const { renderTo, version } = editor;
   useEffect(() => {
-    if (textureRef.current) {
-      textureRef.current.needsUpdate = true;
-    }
-  }, [editor.version]);
+    if (!textureRef.current) return;
+    renderTo(displayCanvasRef.current.getContext('2d'));
+    textureRef.current.needsUpdate = true;
+  }, [renderTo, version]);
 
   // Hide the overlay while painting the base layer so the brush lands on
   // what the user sees.
@@ -170,67 +180,66 @@ const PaintViewport3D = ({ editor }) => {
   const handlePointerDown = useCallback(
     (e) => {
       if (e.button !== 0 || spaceHeldRef.current) return;
-      const hit = raycastEvent(e);
-      if (!hit) return;
+      const texel = raycastPoint(e.clientX, e.clientY);
+      if (!texel) return;
       const ed = editorRef.current;
       e.currentTarget.setPointerCapture(e.pointerId);
 
-      if (ed.tool === TOOLS.BUCKET) {
-        ed.beginStroke();
-        ed.fillAt(hit.texel.x, hit.texel.y);
-        ed.commitStroke();
-        return;
-      }
-      if (ed.tool === TOOLS.EYEDROPPER) {
-        ed.pickColorAt(hit.texel.x, hit.texel.y);
-        return;
-      }
+      if (applyTapTool(ed, texel, e)) return;
+      ed.setHover(null);
       paintingRef.current = true;
-      lastHitRef.current = hit;
+      lastTexelRef.current = texel;
+      lastPointRef.current = { x: e.clientX, y: e.clientY };
       ed.beginStroke();
-      ed.paintLine(hit.texel.x, hit.texel.y, hit.texel.x, hit.texel.y);
+      ed.paintLine(texel.x, texel.y, texel.x, texel.y);
     },
-    [raycastEvent]
+    [raycastPoint]
   );
+
+  // Extends the stroke to a texel. Lines are only drawn within a face: in the
+  // unwrapped texture, a line between two faces can cross unrelated ones.
+  const paintTo = useCallback((texel) => {
+    const { model, paintLine } = editorRef.current;
+    const last = lastTexelRef.current;
+    lastTexelRef.current = texel;
+    if (!texel || (last && last.x === texel.x && last.y === texel.y)) return;
+    const sameFace =
+      last &&
+      faceAtPixel(last.x, last.y, model) ===
+        faceAtPixel(texel.x, texel.y, model);
+    const from = sameFace ? last : texel;
+    paintLine(from.x, from.y, texel.x, texel.y);
+  }, []);
 
   const handlePointerMove = useCallback(
     (e) => {
-      if (!paintingRef.current) return;
-      const hit = raycastEvent(e);
-      if (!hit) {
-        lastHitRef.current = null;
+      if (!paintingRef.current) {
+        // No preview while a button is held: that's an orbit
+        const texel = e.buttons ? null : raycastPoint(e.clientX, e.clientY);
+        editorRef.current.setHover(texel);
         return;
       }
-      const last = lastHitRef.current;
-      const contiguous =
-        last &&
-        last.objectId === hit.objectId &&
-        Math.abs(last.texel.x - hit.texel.x) <= MAX_STROKE_JUMP &&
-        Math.abs(last.texel.y - hit.texel.y) <= MAX_STROKE_JUMP;
-      if (contiguous) {
-        editorRef.current.paintLine(
-          last.texel.x,
-          last.texel.y,
-          hit.texel.x,
-          hit.texel.y
-        );
-      } else {
-        editorRef.current.paintLine(
-          hit.texel.x,
-          hit.texel.y,
-          hit.texel.x,
-          hit.texel.y
-        );
+      const start = lastPointRef.current;
+      const dx = e.clientX - start.x;
+      const dy = e.clientY - start.y;
+      const samples = Math.min(
+        Math.max(Math.ceil(Math.hypot(dx, dy) / SAMPLE_SPACING), 1),
+        MAX_SAMPLES
+      );
+      for (let i = 1; i <= samples; i++) {
+        const t = i / samples;
+        paintTo(raycastPoint(start.x + dx * t, start.y + dy * t));
       }
-      lastHitRef.current = hit;
+      lastPointRef.current = { x: e.clientX, y: e.clientY };
     },
-    [raycastEvent]
+    [paintTo, raycastPoint]
   );
 
   const endStroke = useCallback(() => {
     if (!paintingRef.current) return;
     paintingRef.current = false;
-    lastHitRef.current = null;
+    lastTexelRef.current = null;
+    lastPointRef.current = null;
     editorRef.current.commitStroke();
   }, []);
 
@@ -249,13 +258,14 @@ const PaintViewport3D = ({ editor }) => {
         onPointerUp={endStroke}
         onPointerCancel={endStroke}
         onLostPointerCapture={endStroke}
+        onPointerLeave={() => editorRef.current.setHover(null)}
         onContextMenu={(e) => e.preventDefault()}
       />
-      <p className="pointer-events-none absolute bottom-2 left-2 hidden font-minecraft text-[10px] text-white/60 sm:block">
+      <div className="pointer-events-none absolute bottom-2 left-2 hidden font-minecraft text-[10px] text-white/60 sm:block">
         <div>Left-drag to paint</div>
         <div>Right-drag to rotate</div>
         <div>Scroll to zoom</div>
-      </p>
+      </div>
     </div>
   );
 };
@@ -263,6 +273,9 @@ const PaintViewport3D = ({ editor }) => {
 PaintViewport3D.propTypes = {
   editor: PropTypes.shape({
     getDocumentCanvas: PropTypes.func.isRequired,
+    renderTo: PropTypes.func.isRequired,
+    setHover: PropTypes.func.isRequired,
+    model: PropTypes.string.isRequired,
     version: PropTypes.number.isRequired,
     activeLayer: PropTypes.string.isRequired,
     tool: PropTypes.string.isRequired,

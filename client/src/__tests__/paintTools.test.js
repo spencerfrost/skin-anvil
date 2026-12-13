@@ -9,7 +9,8 @@ import {
 } from '../constants/skinLayers';
 import {
   bresenhamLine,
-  floodFill,
+  brushFootprint,
+  floodRegion,
   getPixel,
   hexToRgba,
   rgbaToHex,
@@ -95,42 +96,54 @@ describe('getPixel / setPixel', () => {
   });
 });
 
-describe('floodFill', () => {
+describe('floodRegion', () => {
   const bounds = { left: 0, top: 0, width: 8, height: 8 };
   const red = [255, 0, 0, 255];
   const blue = [0, 0, 255, 255];
 
-  it('fills a transparent region and stays within bounds', () => {
+  it('collects a transparent region and stays within bounds', () => {
     const imageData = makeImageData(16, 16);
-    const changed = floodFill(imageData, 2, 2, red, bounds);
-    expect(changed).toBe(true);
-    expect(getPixel(imageData, 0, 0)).toEqual(red);
-    expect(getPixel(imageData, 7, 7)).toEqual(red);
-    // Outside bounds untouched even though it is the same (transparent) color
-    expect(getPixel(imageData, 8, 0)).toEqual([0, 0, 0, 0]);
-    expect(getPixel(imageData, 0, 8)).toEqual([0, 0, 0, 0]);
+    const region = floodRegion(imageData, 2, 2, bounds);
+    expect(region).toHaveLength(64);
+    expect(region.every(({ x, y }) => x < 8 && y < 8)).toBe(true);
   });
 
-  it('only replaces exactly-matching connected pixels', () => {
+  it('stops at different colors', () => {
     const imageData = makeImageData(16, 16);
-    // Vertical blue wall at x=4 splits the bounds region
     for (let y = 0; y < 8; y++) setPixel(imageData, 4, y, blue);
-    floodFill(imageData, 1, 1, red, bounds);
-    expect(getPixel(imageData, 0, 0)).toEqual(red);
-    expect(getPixel(imageData, 4, 3)).toEqual(blue); // wall untouched
-    expect(getPixel(imageData, 6, 3)).toEqual([0, 0, 0, 0]); // right of wall untouched
+    const region = floodRegion(imageData, 1, 1, bounds);
+    expect(region).toHaveLength(32);
+    expect(region.every(({ x }) => x < 4)).toBe(true);
   });
 
-  it('is a no-op when the target already matches the fill color', () => {
+  it('crosses similar shades only within the tolerance', () => {
     const imageData = makeImageData(16, 16);
-    setPixel(imageData, 2, 2, red);
-    expect(floodFill(imageData, 2, 2, red, bounds)).toBe(false);
+    setPixel(imageData, 0, 0, red);
+    setPixel(imageData, 1, 0, [240, 0, 0, 255]);
+    expect(floodRegion(imageData, 0, 0, bounds)).toHaveLength(1);
+    expect(
+      floodRegion(imageData, 0, 0, bounds, { tolerance: 15 })
+    ).toHaveLength(2);
+    // Transparent neighbors never match an opaque seed
+    expect(
+      floodRegion(imageData, 0, 0, bounds, { tolerance: 255 })
+    ).toHaveLength(2);
   });
 
-  it('is a no-op when the seed lies outside bounds', () => {
+  it('respects isInside and ignores seeds outside bounds', () => {
     const imageData = makeImageData(16, 16);
-    expect(floodFill(imageData, 12, 12, red, bounds)).toBe(false);
-    expect(getPixel(imageData, 12, 12)).toEqual([0, 0, 0, 0]);
+    const isInside = (x) => x < 2;
+    expect(floodRegion(imageData, 0, 0, bounds, { isInside })).toHaveLength(16);
+    expect(floodRegion(imageData, 12, 12, bounds)).toEqual([]);
+  });
+});
+
+describe('brushFootprint', () => {
+  it('centers odd sizes and extends even sizes right and down', () => {
+    expect(brushFootprint(5, 5, 1)).toEqual([{ x: 5, y: 5 }]);
+    expect(brushFootprint(5, 5, 2)).toContainEqual({ x: 6, y: 6 });
+    expect(brushFootprint(5, 5, 3)).toHaveLength(9);
+    expect(brushFootprint(5, 5, 3)).toContainEqual({ x: 4, y: 4 });
   });
 });
 

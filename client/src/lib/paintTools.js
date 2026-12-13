@@ -56,42 +56,49 @@ export const setPixel = (imageData, x, y, [r, g, b, a]) => {
   data[i + 3] = a;
 };
 
-const pixelEquals = (imageData, x, y, [r, g, b, a]) => {
-  const i = (y * imageData.width + x) * 4;
-  const { data } = imageData;
-  return (
-    data[i] === r && data[i + 1] === g && data[i + 2] === b && data[i + 3] === a
-  );
-};
-
-// 4-connected flood fill with exact RGBA matching, bounded to `bounds`
-// ({left, top, width, height} — typically the seed pixel's part rect so fills
-// stay within one unwrapped box). Mutates imageData in place. Returns true if
-// any pixel changed.
-export const floodFill = (imageData, x, y, fillRgba, bounds) => {
+// Collects the 4-connected region around (x, y) whose colours are within
+// `tolerance` (0-255, per channel) of the seed pixel, bounded to `bounds`
+// ({left, top, width, height}) and to texels accepted by `isInside`. Fully
+// transparent pixels only ever match each other. Does not mutate imageData.
+export const floodRegion = (
+  imageData,
+  x,
+  y,
+  bounds,
+  { tolerance = 0, isInside = () => true } = {}
+) => {
   const target = getPixel(imageData, x, y);
-  if (
-    target[0] === fillRgba[0] &&
-    target[1] === fillRgba[1] &&
-    target[2] === fillRgba[2] &&
-    target[3] === fillRgba[3]
-  ) {
-    return false;
-  }
-
   const { left, top, width, height } = bounds;
   const inBounds = (px, py) =>
     px >= left && px < left + width && py >= top && py < top + height;
-  if (!inBounds(x, y)) return false;
+  const matches = (px, py) => {
+    const pixel = getPixel(imageData, px, py);
+    if (pixel[3] === 0 || target[3] === 0) return pixel[3] === target[3];
+    return pixel.every((c, n) => Math.abs(c - target[n]) <= tolerance);
+  };
 
+  const region = [];
+  const visited = new Set();
   const stack = [[x, y]];
   while (stack.length > 0) {
     const [px, py] = stack.pop();
-    if (!inBounds(px, py) || !pixelEquals(imageData, px, py, target)) continue;
-    setPixel(imageData, px, py, fillRgba);
+    const key = py * imageData.width + px;
+    if (!inBounds(px, py) || visited.has(key)) continue;
+    visited.add(key);
+    if (!isInside(px, py) || !matches(px, py)) continue;
+    region.push({ x: px, y: py });
     stack.push([px + 1, py], [px - 1, py], [px, py + 1], [px, py - 1]);
   }
-  return true;
+  return region;
+};
+
+// Texels covered by a square brush. Even sizes extend right and down.
+export const brushFootprint = (x, y, size) => {
+  const start = -Math.floor((size - 1) / 2);
+  return Array.from({ length: size * size }, (_, i) => ({
+    x: x + start + (i % size),
+    y: y + start + Math.floor(i / size),
+  }));
 };
 
 // '#rrggbb' -> [r, g, b, 255]

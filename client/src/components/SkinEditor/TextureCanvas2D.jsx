@@ -1,9 +1,8 @@
 import PropTypes from 'prop-types';
 import { useCallback, useEffect, useRef } from 'react';
-import { layerAtPixel } from '../../constants/skinLayers';
-import { skinTextureRegions } from '../../constants/skinParts';
-import { TOOLS } from '../../hooks/useSkinEditor';
+import { getFaces } from '../../constants/skinFaces';
 import { TEXTURE_SIZE } from '../../lib/paintTools';
+import { applyTapTool } from './tapTools';
 
 // Internal resolution of the overlay canvas (8 screen pixels per texel).
 const OVERLAY_SIZE = 512;
@@ -20,15 +19,14 @@ const TextureCanvas2D = ({ editor }) => {
   const editorRef = useRef(editor);
   editorRef.current = editor;
 
-  // Redraw the base image from the document canvas on every edit.
+  const { activeLayer, model, renderTo, version } = editor;
+
+  // Redraw the document and brush preview on every edit or hover change.
   useEffect(() => {
     const canvas = baseCanvasRef.current;
     if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    ctx.imageSmoothingEnabled = false;
-    ctx.clearRect(0, 0, TEXTURE_SIZE, TEXTURE_SIZE);
-    ctx.drawImage(editor.getDocumentCanvas(), 0, 0);
-  }, [editor, editor.version]);
+    renderTo(canvas.getContext('2d'));
+  }, [renderTo, version]);
 
   // Redraw the grid + inactive-layer dimming when the layer changes.
   useEffect(() => {
@@ -37,11 +35,11 @@ const TextureCanvas2D = ({ editor }) => {
     const ctx = canvas.getContext('2d');
     ctx.clearRect(0, 0, OVERLAY_SIZE, OVERLAY_SIZE);
 
-    // Dim everything, then punch out the active layer's part rects.
+    // Dim everything, then punch out the active layer's faces.
     ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
     ctx.fillRect(0, 0, OVERLAY_SIZE, OVERLAY_SIZE);
-    for (const rect of Object.values(skinTextureRegions)) {
-      if (layerAtPixel(rect.left, rect.top) === editor.activeLayer) {
+    for (const rect of getFaces(model)) {
+      if (rect.layer === activeLayer) {
         ctx.clearRect(
           rect.left * CELL,
           rect.top * CELL,
@@ -62,7 +60,7 @@ const TextureCanvas2D = ({ editor }) => {
       ctx.lineTo(OVERLAY_SIZE, i * CELL + 0.5);
     }
     ctx.stroke();
-  }, [editor.activeLayer]);
+  }, [activeLayer, model]);
 
   const texelFromEvent = useCallback((e) => {
     const rect = overlayCanvasRef.current.getBoundingClientRect();
@@ -80,16 +78,8 @@ const TextureCanvas2D = ({ editor }) => {
       const ed = editorRef.current;
       e.currentTarget.setPointerCapture(e.pointerId);
 
-      if (ed.tool === TOOLS.BUCKET) {
-        ed.beginStroke();
-        ed.fillAt(texel.x, texel.y);
-        ed.commitStroke();
-        return;
-      }
-      if (ed.tool === TOOLS.EYEDROPPER) {
-        ed.pickColorAt(texel.x, texel.y);
-        return;
-      }
+      if (applyTapTool(ed, texel, e)) return;
+      ed.setHover(null);
       drawingRef.current = true;
       lastTexelRef.current = texel;
       ed.beginStroke();
@@ -100,8 +90,11 @@ const TextureCanvas2D = ({ editor }) => {
 
   const handlePointerMove = useCallback(
     (e) => {
-      if (!drawingRef.current) return;
       const texel = texelFromEvent(e);
+      if (!drawingRef.current) {
+        editorRef.current.setHover(texel);
+        return;
+      }
       if (!texel) {
         lastTexelRef.current = null;
         return;
@@ -155,6 +148,7 @@ const TextureCanvas2D = ({ editor }) => {
         onPointerUp={endStroke}
         onPointerCancel={endStroke}
         onLostPointerCapture={endStroke}
+        onPointerLeave={() => editorRef.current.setHover(null)}
       />
     </div>
   );
@@ -162,7 +156,9 @@ const TextureCanvas2D = ({ editor }) => {
 
 TextureCanvas2D.propTypes = {
   editor: PropTypes.shape({
-    getDocumentCanvas: PropTypes.func.isRequired,
+    renderTo: PropTypes.func.isRequired,
+    setHover: PropTypes.func.isRequired,
+    model: PropTypes.string.isRequired,
     version: PropTypes.number.isRequired,
     activeLayer: PropTypes.string.isRequired,
     tool: PropTypes.string.isRequired,

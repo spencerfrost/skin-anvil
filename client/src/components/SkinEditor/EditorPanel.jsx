@@ -1,0 +1,355 @@
+import {
+  Brush,
+  Eraser,
+  Moon,
+  PaintBucket,
+  Pipette,
+  Shuffle,
+  Sun,
+  SunMoon,
+} from 'lucide-react';
+import PropTypes from 'prop-types';
+import { useMemo } from 'react';
+import {
+  MAX_BRUSH_SIZE,
+  MAX_TEXTURE_SPREAD,
+  TOOLS,
+} from '../../hooks/useSkinEditor';
+import { TEXTURES } from '../../lib/brushTextures';
+import { buildShadeRamp } from '../../lib/colorShades';
+import { hexToRgba, rgbaToHex } from '../../lib/paintTools';
+import { cn } from '../../lib/utils';
+import { Button } from '../ui/button';
+import TextureSwatch from './TextureSwatch';
+
+const TOOL_BUTTONS = [
+  { tool: TOOLS.PENCIL, label: 'Brush', shortcut: 'B', Icon: Brush },
+  { tool: TOOLS.ERASER, label: 'Eraser', shortcut: 'E', Icon: Eraser },
+  {
+    tool: TOOLS.BUCKET,
+    label: 'Bucket Fill',
+    shortcut: 'G',
+    Icon: PaintBucket,
+  },
+  { tool: TOOLS.SHADE, label: 'Shade', shortcut: 'S', Icon: SunMoon },
+  {
+    tool: TOOLS.EYEDROPPER,
+    label: 'Eyedropper',
+    shortcut: 'I, or hold Alt',
+    Icon: Pipette,
+  },
+];
+
+const TEXTURE_BUTTONS = [
+  { texture: TEXTURES.FLAT, label: 'Flat' },
+  { texture: TEXTURES.SPECKLE, label: 'Speckle' },
+  { texture: TEXTURES.WEAVE, label: 'Weave' },
+  { texture: TEXTURES.STRANDS, label: 'Strands' },
+  { texture: TEXTURES.PATCHES, label: 'Patches' },
+  { texture: TEXTURES.FADE, label: 'Fade' },
+];
+
+const DIRECTION_BUTTONS = [
+  { direction: 'darken', label: 'Darken', Icon: Moon },
+  { direction: 'lighten', label: 'Lighten', Icon: Sun },
+];
+
+const BRUSH_SIZES = Array.from({ length: MAX_BRUSH_SIZE }, (_, i) => i + 1);
+const SELECTED = 'ring-2 ring-yellow-300';
+
+const Section = ({ title, children }) => (
+  <section aria-label={title}>
+    <h4 className="mb-1 text-sm text-shadow-minecraft">{title}</h4>
+    {children}
+  </section>
+);
+
+Section.propTypes = {
+  title: PropTypes.string.isRequired,
+  children: PropTypes.node.isRequired,
+};
+
+const Slider = ({ label, value, min = 0, max = 100, onChange }) => (
+  <label className="block text-sm text-shadow-minecraft">
+    <span className="flex justify-between">
+      <span>{label}</span>
+      <span>{value}%</span>
+    </span>
+    <input
+      type="range"
+      min={min}
+      max={max}
+      value={value}
+      aria-label={label}
+      onChange={(e) => onChange(Number(e.target.value))}
+      className="w-full cursor-pointer accent-yellow-300"
+    />
+  </label>
+);
+
+Slider.propTypes = {
+  label: PropTypes.string.isRequired,
+  value: PropTypes.number.isRequired,
+  min: PropTypes.number,
+  max: PropTypes.number,
+  onChange: PropTypes.func.isRequired,
+};
+
+const ColorRow = ({ colors, selected, onPick }) => (
+  <div className="grid grid-cols-8 gap-1">
+    {colors.map((hex, i) => (
+      <button
+        // Ramps of very dark or light colors can repeat a shade
+        key={`${hex}-${i}`}
+        type="button"
+        title={hex}
+        aria-label={`Use color ${hex}`}
+        onClick={() => onPick(hex)}
+        className={cn(
+          'aspect-square border-2 border-black',
+          hex === selected && SELECTED
+        )}
+        style={{ backgroundColor: hex }}
+      />
+    ))}
+  </div>
+);
+
+ColorRow.propTypes = {
+  colors: PropTypes.arrayOf(PropTypes.string).isRequired,
+  selected: PropTypes.string.isRequired,
+  onPick: PropTypes.func.isRequired,
+};
+
+// Tool picker plus the options relevant to the selected tool.
+const EditorPanel = ({ editor }) => {
+  const { tool, colorHex, setColorHex, options, updateOptions } = editor;
+  const usesColor = tool === TOOLS.PENCIL || tool === TOOLS.BUCKET;
+  const isSized =
+    tool === TOOLS.PENCIL || tool === TOOLS.ERASER || tool === TOOLS.SHADE;
+  const isTextured = usesColor && options.texture !== TEXTURES.FLAT;
+  const hueShift = options.hueShift / 100;
+
+  const shades = useMemo(
+    () =>
+      buildShadeRamp(hexToRgba(colorHex), {
+        steps: 7,
+        spread: MAX_TEXTURE_SPREAD,
+        hueShift,
+      }).map(rgbaToHex),
+    [colorHex, hueShift]
+  );
+
+  return (
+    <div
+      className="flex flex-col gap-3 p-1 font-minecraft"
+      data-testid="editor-panel"
+    >
+      <div className="flex gap-1" role="group" aria-label="Tools">
+        {TOOL_BUTTONS.map(({ tool: value, label, shortcut, Icon }) => (
+          <Button
+            key={value}
+            size="icon-lg"
+            title={`${label} (${shortcut})`}
+            aria-label={label}
+            aria-pressed={tool === value}
+            className={cn(tool === value && SELECTED)}
+            onClick={() => editor.setTool(value)}
+          >
+            <Icon className="h-4 w-4" />
+          </Button>
+        ))}
+      </div>
+
+      {editor.isEraserBlocked && (
+        <p role="status" className="bg-black/40 p-2 text-sm text-yellow-200">
+          The eraser only works on the Overlay Layer. Minecraft shows empty base
+          pixels as solid black.
+        </p>
+      )}
+
+      {isSized && (
+        <Section title="Size">
+          <div className="flex gap-1">
+            {BRUSH_SIZES.map((size) => (
+              <Button
+                key={size}
+                size="icon"
+                title="Brush size ([ and ])"
+                aria-label={`Brush size ${size}`}
+                aria-pressed={options.brushSize === size}
+                className={cn(options.brushSize === size && SELECTED)}
+                onClick={() => updateOptions({ brushSize: size })}
+              >
+                {size}
+              </Button>
+            ))}
+          </div>
+        </Section>
+      )}
+
+      {tool === TOOLS.SHADE && (
+        <Section title="Shade">
+          <div className="mb-2 flex gap-1">
+            {DIRECTION_BUTTONS.map(({ direction, label, Icon }) => (
+              <Button
+                key={direction}
+                size="icon-lg"
+                title={`${label} (press S again to switch)`}
+                aria-label={label}
+                aria-pressed={options.shadeDirection === direction}
+                className={cn(options.shadeDirection === direction && SELECTED)}
+                onClick={() => updateOptions({ shadeDirection: direction })}
+              >
+                <Icon className="h-4 w-4" />
+              </Button>
+            ))}
+          </div>
+          <Slider
+            label="Strength"
+            min={1}
+            max={30}
+            value={options.shadeStrength}
+            onChange={(shadeStrength) => updateOptions({ shadeStrength })}
+          />
+        </Section>
+      )}
+
+      {usesColor && (
+        <>
+          <Section title="Color">
+            <div className="flex flex-col gap-2">
+              <input
+                type="color"
+                aria-label="Paint color"
+                title="Paint color"
+                value={colorHex}
+                onChange={(e) => setColorHex(e.target.value)}
+                className="h-9 w-full cursor-pointer border-2 border-black bg-transparent p-0"
+                data-testid="color-input"
+              />
+              <ColorRow
+                colors={shades}
+                selected={colorHex}
+                onPick={setColorHex}
+              />
+            </div>
+          </Section>
+
+          <Section title="Texture">
+            <div className="grid grid-cols-3 gap-2">
+              {TEXTURE_BUTTONS.map(({ texture, label }) => (
+                <button
+                  key={texture}
+                  type="button"
+                  aria-pressed={options.texture === texture}
+                  onClick={() => updateOptions({ texture })}
+                  className="text-xs text-shadow-minecraft"
+                >
+                  <span
+                    className={cn(
+                      'mb-0.5 block border-2 border-black',
+                      options.texture === texture && SELECTED
+                    )}
+                  >
+                    <TextureSwatch
+                      texture={texture}
+                      seed={options.textureSeed}
+                      colorHex={colorHex}
+                      spread={(options.contrast / 100) * MAX_TEXTURE_SPREAD}
+                      hueShift={hueShift}
+                    />
+                  </span>
+                  {label}
+                </button>
+              ))}
+            </div>
+          </Section>
+        </>
+      )}
+
+      {isTextured && (
+        <div className="flex items-center gap-2">
+          <div className="min-w-0 flex-1">
+            <Slider
+              label="Contrast"
+              value={options.contrast}
+              onChange={(contrast) => updateOptions({ contrast })}
+            />
+          </div>
+          <Button
+            size="icon"
+            title="Shuffle the texture pattern"
+            aria-label="Shuffle texture"
+            onClick={() =>
+              updateOptions({ textureSeed: options.textureSeed + 1 })
+            }
+          >
+            <Shuffle className="h-4 w-4" />
+          </Button>
+        </div>
+      )}
+
+      {(usesColor || tool === TOOLS.SHADE) && (
+        <Slider
+          label="Hue Shift"
+          value={options.hueShift}
+          onChange={(value) => updateOptions({ hueShift: value })}
+        />
+      )}
+
+      {tool === TOOLS.BUCKET && (
+        <Slider
+          label="Fill Tolerance"
+          value={options.fillTolerance}
+          onChange={(fillTolerance) => updateOptions({ fillTolerance })}
+        />
+      )}
+
+      {usesColor && editor.recentColors.length > 0 && (
+        <Section title="Recent">
+          <ColorRow
+            colors={editor.recentColors}
+            selected={colorHex}
+            onPick={setColorHex}
+          />
+        </Section>
+      )}
+
+      {usesColor && editor.skinColors.length > 0 && (
+        <Section title="In This Skin">
+          <ColorRow
+            colors={editor.skinColors}
+            selected={colorHex}
+            onPick={setColorHex}
+          />
+        </Section>
+      )}
+    </div>
+  );
+};
+
+EditorPanel.propTypes = {
+  editor: PropTypes.shape({
+    tool: PropTypes.oneOf(Object.values(TOOLS)).isRequired,
+    setTool: PropTypes.func.isRequired,
+    colorHex: PropTypes.string.isRequired,
+    setColorHex: PropTypes.func.isRequired,
+    options: PropTypes.shape({
+      brushSize: PropTypes.number.isRequired,
+      texture: PropTypes.string.isRequired,
+      textureSeed: PropTypes.number.isRequired,
+      contrast: PropTypes.number.isRequired,
+      hueShift: PropTypes.number.isRequired,
+      shadeDirection: PropTypes.string.isRequired,
+      shadeStrength: PropTypes.number.isRequired,
+      fillTolerance: PropTypes.number.isRequired,
+    }).isRequired,
+    updateOptions: PropTypes.func.isRequired,
+    isEraserBlocked: PropTypes.bool.isRequired,
+    recentColors: PropTypes.arrayOf(PropTypes.string).isRequired,
+    skinColors: PropTypes.arrayOf(PropTypes.string).isRequired,
+  }).isRequired,
+};
+
+export default EditorPanel;

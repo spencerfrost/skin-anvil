@@ -1,14 +1,56 @@
 import { X } from 'lucide-react';
 import PropTypes from 'prop-types';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useSkinEditor } from '../../hooks/useSkinEditor';
+import { LAYERS } from '../../constants/skinLayers';
+import {
+  MAX_BRUSH_SIZE,
+  TOOLS,
+  useSkinEditor,
+} from '../../hooks/useSkinEditor';
 import { Button } from '../ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '../ui/card';
+import EditorPanel from './EditorPanel';
 import EditorToolbar from './EditorToolbar';
 import PaintViewport3D from './PaintViewport3D';
 import TextureCanvas2D from './TextureCanvas2D';
 
 const DISCARD_MESSAGE = 'Discard your painted changes?';
+
+const TOOL_KEYS = {
+  b: TOOLS.PENCIL,
+  e: TOOLS.ERASER,
+  g: TOOLS.BUCKET,
+  s: TOOLS.SHADE,
+  i: TOOLS.EYEDROPPER,
+};
+
+// Single-key shortcuts. Returns true if the key was handled.
+const applyShortcut = (editor, key) => {
+  const { tool, options, updateOptions } = editor;
+  if (key === 's' && tool === TOOLS.SHADE) {
+    updateOptions({
+      shadeDirection:
+        options.shadeDirection === 'darken' ? 'lighten' : 'darken',
+    });
+  } else if (TOOL_KEYS[key]) {
+    editor.setTool(TOOL_KEYS[key]);
+  } else if (key === 'm') {
+    updateOptions({ mirror: !options.mirror });
+  } else if (key === 'l') {
+    editor.setActiveLayer(
+      editor.activeLayer === LAYERS.INNER ? LAYERS.OUTER : LAYERS.INNER
+    );
+  } else if (key === '[') {
+    updateOptions({ brushSize: Math.max(options.brushSize - 1, 1) });
+  } else if (key === ']') {
+    updateOptions({
+      brushSize: Math.min(options.brushSize + 1, MAX_BRUSH_SIZE),
+    });
+  } else {
+    return false;
+  }
+  return true;
+};
 
 // Near-fullscreen paint editor. Initializes its document canvas from
 // `skinUrl`, lets the user paint in 3D and 2D, and returns the edited PNG
@@ -18,6 +60,8 @@ const SkinEditorModal = ({ skinUrl, onSave, onCancel }) => {
   const [status, setStatus] = useState('loading'); // loading | ready | error
   const containerRef = useRef(null);
   const previousFocusRef = useRef(null);
+  const editorRef = useRef(editor);
+  editorRef.current = editor;
 
   const { initFromUrl, isDirty, undo, redo, toDataURL } = editor;
 
@@ -42,7 +86,8 @@ const SkinEditorModal = ({ skinUrl, onSave, onCancel }) => {
     onSave(toDataURL());
   }, [onSave, toDataURL]);
 
-  // Escape to cancel, Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y for history.
+  // Escape to cancel, Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y for history, plus the
+  // single-key tool shortcuts.
   useEffect(() => {
     const handleKeyDown = (e) => {
       if (e.key === 'Escape') {
@@ -57,6 +102,16 @@ const SkinEditorModal = ({ skinUrl, onSave, onCancel }) => {
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
         e.preventDefault();
         redo();
+      } else if (e.key === 'Alt') {
+        // Alt+click picks colors; stop the browser focusing its menu bar
+        e.preventDefault();
+      } else if (
+        !(e.ctrlKey || e.metaKey || e.altKey || e.repeat) &&
+        // Changing tools mid-stroke would mix two tools in one undo step
+        !editorRef.current.isStrokeActive() &&
+        applyShortcut(editorRef.current, e.key.toLowerCase())
+      ) {
+        e.preventDefault();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
@@ -88,12 +143,21 @@ const SkinEditorModal = ({ skinUrl, onSave, onCancel }) => {
     }
   }, []);
 
+  // After a mouse click on a button or slider, hand focus back to the dialog
+  // so Space orbits the model instead of pressing that control again. Keyboard
+  // activation (detail 0) keeps its focus.
+  const releaseFocus = useCallback((e) => {
+    if (e.detail > 0 && e.target.closest('button, input[type="range"]')) {
+      containerRef.current?.focus();
+    }
+  }, []);
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-2 sm:p-6"
       data-testid="skin-editor-modal"
     >
-      {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- keydown implements the dialog focus trap, a standard modal pattern */}
+      {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- focus management (tab trap, releasing mouse focus), a standard modal pattern */}
       <div
         ref={containerRef}
         role="dialog"
@@ -102,6 +166,7 @@ const SkinEditorModal = ({ skinUrl, onSave, onCancel }) => {
         tabIndex={-1}
         className="h-full w-full outline-none"
         onKeyDown={handleTabTrap}
+        onClick={releaseFocus}
       >
         <Card className="h-full w-full">
           <div className="flex h-full flex-col">
@@ -126,19 +191,7 @@ const SkinEditorModal = ({ skinUrl, onSave, onCancel }) => {
             </CardHeader>
 
             {status === 'ready' && (
-              <EditorToolbar
-                tool={editor.tool}
-                onToolChange={editor.setTool}
-                colorHex={editor.colorHex}
-                onColorChange={editor.setColorHex}
-                activeLayer={editor.activeLayer}
-                onLayerChange={editor.setActiveLayer}
-                canUndo={editor.canUndo}
-                canRedo={editor.canRedo}
-                onUndo={editor.undo}
-                onRedo={editor.redo}
-                onSave={handleSave}
-              />
+              <EditorToolbar editor={editor} onSave={handleSave} />
             )}
 
             <CardContent className="min-h-0 flex-1 p-2">
@@ -153,11 +206,14 @@ const SkinEditorModal = ({ skinUrl, onSave, onCancel }) => {
                 </p>
               )}
               {status === 'ready' && (
-                <div className="grid h-full min-h-0 grid-cols-1 gap-2 lg:grid-cols-2">
-                  <div className="min-h-[300px] lg:min-h-0">
+                <div className="flex h-full min-h-0 flex-col gap-2 overflow-auto lg:grid lg:grid-cols-[224px_minmax(0,1fr)_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)] lg:overflow-visible">
+                  <div className="max-h-[35vh] shrink-0 overflow-y-auto lg:max-h-none">
+                    <EditorPanel editor={editor} />
+                  </div>
+                  <div className="h-[300px] shrink-0 lg:h-auto lg:min-h-0">
                     <PaintViewport3D editor={editor} />
                   </div>
-                  <div className="flex min-h-0 items-center justify-center overflow-auto">
+                  <div className="flex shrink-0 items-center justify-center lg:min-h-0 lg:overflow-auto">
                     <TextureCanvas2D editor={editor} />
                   </div>
                 </div>

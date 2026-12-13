@@ -22,7 +22,22 @@ const mockEditor = {
   setColorHex: vi.fn(),
   activeLayer: 'inner',
   setActiveLayer: vi.fn(),
-  paintPixel: vi.fn(),
+  options: {
+    brushSize: 1,
+    mirror: false,
+    texture: 'flat',
+    textureSeed: 1,
+    contrast: 40,
+    hueShift: 50,
+    shadeDirection: 'darken',
+    shadeStrength: 8,
+    fillTolerance: 10,
+  },
+  updateOptions: vi.fn(),
+  isEraserBlocked: false,
+  recentColors: [],
+  skinColors: [],
+  isStrokeActive: vi.fn(() => false),
   paintLine: vi.fn(),
   fillAt: vi.fn(),
   pickColorAt: vi.fn(),
@@ -144,5 +159,31 @@ describe('SkinEditorModal', () => {
     expect(mockEditor.redo).toHaveBeenCalledTimes(1);
     fireEvent.keyDown(window, { key: 'y', ctrlKey: true });
     expect(mockEditor.redo).toHaveBeenCalledTimes(2);
+  });
+
+  it('routes single-key shortcuts, except during a stroke', async () => {
+    await renderModal();
+    fireEvent.keyDown(window, { key: 'g' });
+    expect(mockEditor.setTool).toHaveBeenLastCalledWith('bucket');
+    fireEvent.keyDown(window, { key: 'm' });
+    expect(mockEditor.updateOptions).toHaveBeenLastCalledWith({ mirror: true });
+    fireEvent.keyDown(window, { key: ']' });
+    expect(mockEditor.updateOptions).toHaveBeenLastCalledWith({ brushSize: 2 });
+    fireEvent.keyDown(window, { key: 'l' });
+    expect(mockEditor.setActiveLayer).toHaveBeenLastCalledWith('outer');
+
+    mockEditor.isStrokeActive.mockReturnValueOnce(true);
+    fireEvent.keyDown(window, { key: 'b' });
+    expect(mockEditor.setTool).toHaveBeenCalledTimes(1);
+  });
+
+  it('returns focus to the dialog after a mouse click on a tool', async () => {
+    await renderModal();
+    const button = screen.getByLabelText('Shade');
+    button.focus();
+    fireEvent.click(button, { detail: 0 }); // keyboard activation
+    expect(button).toHaveFocus();
+    fireEvent.click(button, { detail: 1 });
+    expect(screen.getByRole('dialog')).toHaveFocus();
   });
 });
