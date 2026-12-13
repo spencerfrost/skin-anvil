@@ -2,13 +2,13 @@ import { ThreeCanvas } from "@remotion/three";
 import React, { useMemo } from "react";
 import { AbsoluteFill, Img, staticFile } from "remotion";
 import { CAMERA, Lights, PartPose, PlayerModel } from "./components/Skin3D";
+import { useExampleSkin } from "./skins/example";
 import { Part } from "./skins/layout";
 import { Pixels, SIZE, toImageData } from "./skins/pixels";
-import { MERGED } from "./story";
 import { font } from "./theme";
 
 /**
- * The link-preview card (og:image), 1200x630. The merged skin hangs in an
+ * The link-preview card (og:image), 1200x630. The app's "Try an Example" mix hangs in an
  * exploded "being forged" pose over a field of its own texture, beside the
  * logo and the pitch.
  * Render: npx remotion still src/index.ts OgCard out/og.png, then convert to ../client/public/og-image.jpg
@@ -64,7 +64,9 @@ const dataUrl = (p: Pixels) => {
 const SCENE = { x: 30, w: 520 };
 
 export const OgCard: React.FC = () => {
-  const texture = useMemo(() => dataUrl(MERGED), []);
+  const skin = useExampleSkin();
+  const texture = useMemo(() => skin && dataUrl(skin), [skin]);
+  if (!skin) return null;
 
   return (
     <AbsoluteFill style={{ background: ink.iron, overflow: "hidden" }}>
@@ -100,7 +102,7 @@ export const OgCard: React.FC = () => {
           <Lights />
           <directionalLight position={[-30, -40, 30]} intensity={1.6} color={ink.ember} />
           <group position={[0, -0.5, 0]} rotation={[0.16, -0.62, 0]} scale={1.08}>
-            <PlayerModel pixels={MERGED} walk={0.55} swing={0.35} headYaw={0.22} poses={EXPLODE} armSwing={1.2} />
+            <PlayerModel pixels={skin} walk={0.55} swing={0.35} headYaw={0.22} poses={EXPLODE} armSwing={1.2} />
           </group>
         </ThreeCanvas>
       </div>

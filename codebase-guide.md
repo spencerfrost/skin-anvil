@@ -170,7 +170,10 @@ network calls or server files exist.
     single source of truth for merge compositing (identity copy src→dest)
 - `client/src/constants/exampleSkins.js`
   - the skins and part choices behind "Try an Example", inlined as data URLs.
-    The PNGs were exported from `showcase/src/skins/originals.ts`
+    The knight, robot, wizard and golem have been redrawn since the showcase
+    video, so they no longer match `showcase/src/skins/originals.ts`.
+    The link preview card (`showcase/src/OgCard.tsx`) renders this mix too, so
+    re-export `client/public/og-image.jpg` after changing it
 - `client/src/constants/characters.js`
   - the ready-made skins in `CharacterPicker`. To add one, put a 64x64 PNG in
     `client/src/assets/examples/` and list it here.
