@@ -47,3 +47,6 @@ generate_tree.py
 Thumbs.db
 setup-staging.sh
 portfolio-shots
+
+# Local skin scripts
+/skins/

@@ -173,9 +173,7 @@ network calls or server files exist.
     The PNGs were exported from `showcase/src/skins/originals.ts`
 - `client/src/constants/characters.js`
   - the ready-made skins in `CharacterPicker`. To add one, put a 64x64 PNG in
-    `client/src/assets/examples/` and list it here. The pirate, astronaut,
-    skeleton and ninja come from `skins/gemini/skins.py`, which writes to the
-    folder it is run from
+    `client/src/assets/examples/` and list it here.
 - `client/src/constants/baseColors.js`
   - the paint editor's preset colors: Minecraft's dyes and skin tones
 - `client/src/constants/skinLayers.js`
