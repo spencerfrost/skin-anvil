@@ -96,11 +96,15 @@ network calls or server files exist.
     `SkinViewer3D` with the live merged-skin data URL, or a placeholder card
     while `mergedSkinUrl` is null. With no skins loaded, the placeholder offers "Try an Example"
 - `client/src/components/MergedSkinViewer.js`
-  - takes the merged-skin data URL, renders the 2D texture view, and downloads
-    it directly via an `<a download>` link (no server involved)
+  - takes the merged-skin data URL and renders the 2D texture view with a
+    Download button
+- `client/src/hooks/useSkinDownload.js`
+  - saves the merged skin via an `<a download>` link (no server involved) and
+    shows the toast. Used by both Download buttons, on the 3D and 2D cards
 - `client/src/components/SkinViewer3D.js`
   - skinview3d setup and lifecycle; keeps one viewer and swaps its skin, so the
-    camera stays put. Hosts the Classic/Slim arm buttons; optional `onEdit` prop renders the
+    camera stays put. Hosts the Classic/Slim arm buttons and a
+    Download button; optional `onEdit` prop renders the
     "Paint / Edit" button that opens the editor modal
 - `client/src/components/OverlayScrollbar.jsx`
   - custom page scrollbar (mounted app-wide in `App.jsx`): a fixed, draggable

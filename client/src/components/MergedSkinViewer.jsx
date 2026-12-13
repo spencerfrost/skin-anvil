@@ -1,23 +1,9 @@
 import PropTypes from 'prop-types';
-import { useToast } from '../hooks/useToast';
+import { useSkinDownload } from '../hooks/useSkinDownload';
 import SkinTexture2D from './SkinTexture2D';
 
 const MergedSkinViewer = ({ skinUrl }) => {
-  const showToast = useToast();
-
-  const handleDownload = () => {
-    const link = document.createElement('a');
-    link.href = skinUrl;
-    link.download = `skin-anvil-${Date.now()}.png`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    showToast({
-      title: 'Skin Forged!',
-      description: 'Your download has started.',
-      skinUrl,
-    });
-  };
+  const handleDownload = useSkinDownload(skinUrl);
 
   return (
     <div className="mt-4">

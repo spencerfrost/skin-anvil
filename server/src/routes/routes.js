@@ -16,8 +16,9 @@ router.get('/api/fetch-skin/:name', fetchSkin);
 if (!config.isDev) {
   const clientBuildPath = path.join(__dirname, '../client/build');
   router.use(express.static(clientBuildPath));
+  // The app has no other pages, so unknown URLs show it with a 404 status
   router.get('*', (req, res) => {
-    res.sendFile(path.join(clientBuildPath, 'index.html'));
+    res.status(404).sendFile(path.join(clientBuildPath, 'index.html'));
   });
 }
 

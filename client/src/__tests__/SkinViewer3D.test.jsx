@@ -85,4 +85,18 @@ describe('SkinViewer3D', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Slim' }));
     expect(onModelChange).toHaveBeenCalledWith('slim');
   });
+
+  test('downloads the skin it shows', () => {
+    let link;
+    const click = vi
+      .spyOn(HTMLAnchorElement.prototype, 'click')
+      .mockImplementation(function () {
+        link = this;
+      });
+    render(<SkinViewer3D skinUrl="data:a" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Download' }));
+    expect(link.href).toBe('data:a');
+    expect(link.download).toMatch(/^skin-anvil-\d+\.png$/);
+    click.mockRestore();
+  });
 });

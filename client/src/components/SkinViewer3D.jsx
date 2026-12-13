@@ -2,6 +2,7 @@ import PropTypes from 'prop-types';
 import { useEffect, useRef } from 'react';
 import * as skinview3d from 'skinview3d';
 import { MODELS } from '../constants/skinFaces';
+import { useSkinDownload } from '../hooks/useSkinDownload';
 import { loadImage } from '../lib/loadImage';
 import { cn } from '../lib/utils';
 import { Button } from './ui/button';
@@ -16,6 +17,7 @@ const SkinViewer3D = ({ skinUrl, model, onModelChange, onEdit }) => {
   const canvasRef = useRef(null);
   const containerRef = useRef(null);
   const viewerRef = useRef(null);
+  const handleDownload = useSkinDownload(skinUrl);
 
   // One viewer for the component's lifetime, so changing the skin keeps the
   // camera where the user left it.
@@ -70,7 +72,7 @@ const SkinViewer3D = ({ skinUrl, model, onModelChange, onEdit }) => {
         <CardHeader className="flex flex-row items-center justify-between space-y-0">
           <CardTitle>Interactive 3D Preview</CardTitle>
           {onEdit && (
-            <Button size="sm" className="w-auto" onClick={onEdit}>
+            <Button size="sm" className="w-auto shrink-0" onClick={onEdit}>
               Paint / Edit
             </Button>
           )}
@@ -114,6 +116,14 @@ const SkinViewer3D = ({ skinUrl, model, onModelChange, onEdit }) => {
               ))}
             </div>
           )}
+          <Button
+            variant="success"
+            size="sm"
+            className="absolute bottom-2 right-2 w-auto"
+            onClick={handleDownload}
+          >
+            Download
+          </Button>
         </CardContent>
       </div>
     </Card>
