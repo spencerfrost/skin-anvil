@@ -25,7 +25,10 @@ describe('SkinViewer3D', () => {
       setSize: vi.fn(),
       dispose: vi.fn(),
     };
-    skinview3d.SkinViewer.mockImplementation(() => viewer);
+    // a regular function, because the component calls it with `new`
+    skinview3d.SkinViewer.mockImplementation(function () {
+      return viewer;
+    });
     loadImage.mockImplementation(async (url) => url);
   });
 

@@ -43,7 +43,7 @@ Everything interesting happens client-side. The backend is a thin Express proxy 
 ## Architecture
 
 ```text
-client/  React 18 + Vite 7
+client/  React 18 + Vite 8
   hooks/useSkinManagement    skins + part-selection state
   hooks/useMergedSkinTexture client-side merge -> PNG data URL
   hooks/useSkinEditor        paint engine: tools, layers, history
@@ -56,7 +56,7 @@ server/  Express
   + serves the built client in production
 ```
 
-**Stack:** React 18, Vite 7, Three.js, skinview3d, Tailwind CSS, Express, Vitest.
+**Stack:** React 18, Vite 8, Three.js, skinview3d, Tailwind CSS, Express, Vitest.
 
 ## Running locally
 

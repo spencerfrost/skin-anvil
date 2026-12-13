@@ -39,7 +39,7 @@ export default [
     },
   },
   {
-    files: ['vite.config.js', 'eslint.config.mjs'],
+    files: ['vite.config.mjs', 'eslint.config.mjs'],
     languageOptions: {
       globals: { ...globals.node },
     },
