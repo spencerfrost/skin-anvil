@@ -3,6 +3,7 @@ import SkinEditorModal from '../../components/SkinEditor/SkinEditorModal';
 import { useMergedSkinTexture } from '../../hooks/useMergedSkinTexture';
 import { usePaintEdits } from '../../hooks/usePaintEdits';
 import { useSkinManagement } from '../../hooks/useSkinManagement';
+import { useToast } from '../../hooks/useToast';
 import {
   clearDraft,
   loadDraft,
@@ -41,6 +42,7 @@ const SkinAnvilPage = () => {
     paint
   );
 
+  const showToast = useToast();
   const [isEditorOpen, setIsEditorOpen] = useState(false);
   // Unsaved strokes left over from a previous visit, until used or rejected
   const [draft, setDraft] = useState(loadDraft);
@@ -87,8 +89,13 @@ const SkinAnvilPage = () => {
     (dataUrl, changedParts) => {
       savePaint(dataUrl, changedParts);
       closeEditor();
+      showToast({
+        title: 'Changes Saved!',
+        description: 'Your skin has been updated.',
+        skinUrl: dataUrl,
+      });
     },
-    [savePaint, closeEditor]
+    [savePaint, closeEditor, showToast]
   );
   const updateDraft = useCallback(
     (dataUrl) => {

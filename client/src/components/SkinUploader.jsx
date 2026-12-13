@@ -118,7 +118,12 @@ const SkinUploader = ({
       <CardHeader>
         <CardTitle>Skin {index + 1}</CardTitle>
         {skin && (
-          <Button onClick={handleDelete} aria-label="Delete skin" size="icon">
+          <Button
+            onClick={handleDelete}
+            aria-label="Delete skin"
+            variant="danger"
+            size="icon"
+          >
             X
           </Button>
         )}
@@ -142,7 +147,13 @@ const SkinUploader = ({
             </Button>
           </div>
           {/* Error message from fetchskin */}
-          <div className="text-red-600 text-sm mt-2">{error}</div>
+          <div role="alert" className="mt-2 text-sm">
+            {error && (
+              <p className="border-2 border-black bg-red-900 px-2 py-1 text-white">
+                {error}
+              </p>
+            )}
+          </div>
         </form>
         {skin ? (
           <div className="flex items-center justify-center">

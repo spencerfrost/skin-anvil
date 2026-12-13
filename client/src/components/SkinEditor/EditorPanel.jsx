@@ -24,6 +24,7 @@ import { hexToRgba, rgbaToHex } from '../../lib/paintTools';
 import { STAMPS } from '../../lib/stamps';
 import { cn } from '../../lib/utils';
 import { Button } from '../ui/button';
+import { Tooltip } from '../ui/tooltip';
 import AdjustPanel from './AdjustPanel';
 import { Section, SELECTED, Slider } from './controls';
 import StampSwatch from './StampSwatch';
@@ -139,17 +140,17 @@ const EditorPanel = ({ editor }) => {
     >
       <div className="grid grid-cols-5 gap-1" role="group" aria-label="Tools">
         {TOOL_BUTTONS.map(({ tool: value, label, shortcut, Icon }) => (
-          <Button
-            key={value}
-            size="icon-lg"
-            title={`${label} (${shortcut})`}
-            aria-label={label}
-            aria-pressed={tool === value}
-            className={cn(tool === value && SELECTED)}
-            onClick={() => editor.setTool(value)}
-          >
-            <Icon className="h-4 w-4" />
-          </Button>
+          <Tooltip key={value} label={label} shortcut={shortcut}>
+            <Button
+              size="icon-lg"
+              aria-label={label}
+              aria-pressed={tool === value}
+              className={cn(tool === value && SELECTED)}
+              onClick={() => editor.setTool(value)}
+            >
+              <Icon className="h-4 w-4" />
+            </Button>
+          </Tooltip>
         ))}
       </div>
 
@@ -215,7 +216,7 @@ const EditorPanel = ({ editor }) => {
               type="checkbox"
               checked={options.keepShading}
               onChange={(e) => updateOptions({ keepShading: e.target.checked })}
-              className="h-4 w-4 accent-yellow-300"
+              className="mc-checkbox"
             />
             Keep shading
           </label>
@@ -254,17 +255,23 @@ const EditorPanel = ({ editor }) => {
         <Section title="Shade">
           <div className="mb-2 flex gap-1">
             {DIRECTION_BUTTONS.map(({ direction, label, Icon }) => (
-              <Button
+              <Tooltip
                 key={direction}
-                size="icon-lg"
-                title={`${label} (press S again to switch)`}
-                aria-label={label}
-                aria-pressed={options.shadeDirection === direction}
-                className={cn(options.shadeDirection === direction && SELECTED)}
-                onClick={() => updateOptions({ shadeDirection: direction })}
+                label={label}
+                detail="Press S again to switch"
               >
-                <Icon className="h-4 w-4" />
-              </Button>
+                <Button
+                  size="icon-lg"
+                  aria-label={label}
+                  aria-pressed={options.shadeDirection === direction}
+                  className={cn(
+                    options.shadeDirection === direction && SELECTED
+                  )}
+                  onClick={() => updateOptions({ shadeDirection: direction })}
+                >
+                  <Icon className="h-4 w-4" />
+                </Button>
+              </Tooltip>
             ))}
           </div>
           <Slider
@@ -299,7 +306,24 @@ const EditorPanel = ({ editor }) => {
       )}
 
       {usesTexture && (
-        <Section title="Texture">
+        <Section
+          title="Texture"
+          action={
+            // Stays in place when disabled so the swatches don't jump
+            <Tooltip label="Shuffle" detail="Changes the texture pattern">
+              <Button
+                size="icon"
+                aria-label="Shuffle texture"
+                disabled={!isTextured}
+                onClick={() =>
+                  updateOptions({ textureSeed: options.textureSeed + 1 })
+                }
+              >
+                <Shuffle className="h-4 w-4" />
+              </Button>
+            </Tooltip>
+          }
+        >
           <div className="grid grid-cols-3 gap-2">
             {TEXTURE_BUTTONS.map(({ texture, label }) => (
               <button
@@ -331,25 +355,11 @@ const EditorPanel = ({ editor }) => {
       )}
 
       {isTextured && (
-        <div className="flex items-center gap-2">
-          <div className="min-w-0 flex-1">
-            <Slider
-              label="Contrast"
-              value={options.contrast}
-              onChange={(contrast) => updateOptions({ contrast })}
-            />
-          </div>
-          <Button
-            size="icon"
-            title="Shuffle the texture pattern"
-            aria-label="Shuffle texture"
-            onClick={() =>
-              updateOptions({ textureSeed: options.textureSeed + 1 })
-            }
-          >
-            <Shuffle className="h-4 w-4" />
-          </Button>
-        </div>
+        <Slider
+          label="Contrast"
+          value={options.contrast}
+          onChange={(contrast) => updateOptions({ contrast })}
+        />
       )}
 
       {(usesTexture || keepsShading || tool === TOOLS.SHADE) && (

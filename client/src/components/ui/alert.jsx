@@ -4,12 +4,12 @@ import * as React from 'react';
 import { cn } from '../../lib/utils';
 
 const alertVariants = cva(
-  'relative w-full rounded-lg border p-4 [&>svg~*]:pl-7 [&>svg+div]:translate-y-[-3px] [&>svg]:absolute [&>svg]:left-4 [&>svg]:top-4 [&>svg]:text-foreground shadow-minecraft',
+  'relative w-full border-2 border-black p-4 [&>svg~*]:pl-7 [&>svg+div]:translate-y-[-3px] [&>svg]:absolute [&>svg]:left-4 [&>svg]:top-4',
   {
     variants: {
       variant: {
-        default: 'bg-stone text-white border-grass',
-        destructive: 'bg-destructive text-white border-destructive',
+        default: 'bg-neutral-800 text-white',
+        destructive: 'bg-red-900 text-white',
       },
     },
     defaultVariants: {
@@ -31,10 +31,7 @@ Alert.displayName = 'Alert';
 const AlertTitle = React.forwardRef(({ className, ...props }, ref) => (
   <h5
     ref={ref}
-    className={cn(
-      'mb-1 font-minecraft-bold leading-none tracking-tight',
-      className
-    )}
+    className={cn('mb-1 font-minecraft leading-none tracking-tight', className)}
     {...props}
   />
 ));

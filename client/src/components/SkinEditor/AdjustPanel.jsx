@@ -27,15 +27,18 @@ const AdjustPanel = ({ editor }) => {
   const parts =
     activeLayer === LAYERS.INNER ? INNER_LAYER_PARTS : OUTER_LAYER_PARTS;
 
-  const renderSliders = (sliders) =>
-    sliders.map(({ name, ...slider }) => (
-      <Slider
-        key={name}
-        {...slider}
-        value={adjustments[name]}
-        onChange={(value) => adjust({ [name]: value })}
-      />
-    ));
+  const renderSliders = (sliders) => (
+    <div className="flex flex-col gap-1">
+      {sliders.map(({ name, ...slider }) => (
+        <Slider
+          key={name}
+          {...slider}
+          value={adjustments[name]}
+          onChange={(value) => adjust({ [name]: value })}
+        />
+      ))}
+    </div>
+  );
 
   return (
     <>

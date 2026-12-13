@@ -94,6 +94,14 @@ network calls or server files exist.
   - only the root scrollbar is hidden; inner scrollable areas keep native bars
   - renders nothing when the page doesn't overflow; wheel/keyboard/touch
     scrolling is untouched (it only re-adds the visual indicator + mouse drag)
+- `client/src/components/ToastProvider.jsx` + `client/src/hooks/useToast.js`
+  - game-style toasts, mounted app-wide in `App.jsx` above the editor modal
+    (`z-[60]`); `useToast()` returns `showToast({ title, description, skinUrl })`
+  - used to confirm editor saves and downloads. Errors stay inline, so they
+    don't disappear before they are read
+- `client/src/components/ui/tooltip.jsx`
+  - game-style tooltip for icon-only buttons (hover and keyboard focus),
+    portaled to `body` so the editor's scrolling panels don't clip it
 - `client/src/components/SkinEditor/` (paint editor)
   - `SkinEditorModal.jsx`: near-fullscreen overlay dialog; hosts
     `useSkinEditor`, initializes the document canvas from the displayed skin
@@ -116,7 +124,8 @@ network calls or server files exist.
   - `EditorPanel.jsx`: side panel with the tools (brush, eraser, bucket, shade,
     stamp, adjust, eyedropper) and the options for the selected one (size,
     color, textures, contrast, hue shift, fill mode and tolerance, recent and
-    in-skin colors). `controls.jsx` holds its shared section and slider
+    in-skin colors). `controls.jsx` holds its shared section and slider; the
+    slider and checkbox are native inputs styled in `styles/index.css`
   - `AdjustPanel.jsx`: options of the Adjust tool (target part, color matching,
     hue/saturation/brightness/contrast, automatic shading)
   - `PartVisibility.jsx`: mannequin over the 3D view that hides body parts; the
@@ -258,6 +267,8 @@ Current tests live under `client/src/__tests__/`:
 - `adjustments.test.js`: color matching, shading, stamp placement
 - `useSkinEditor.test.jsx`: editing engine via `renderHook` with an in-memory 2D-context mock
 - `PaintViewport3D.test.jsx`: mocked skinview3d/three with scripted raycast hits (controls remap, layer/facing filters, stroke lifecycle)
+- `ToastProvider.test.jsx`: toast lifecycle, limit, download confirmation
+- `Tooltip.test.jsx`: hover, keyboard focus, disabled buttons
 - `SkinEditorModal.test.jsx`: save/cancel/dirty-confirm, keyboard shortcuts
 
 Notes:

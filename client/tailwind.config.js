@@ -58,6 +58,26 @@ module.exports = {
         '.mc-button:active .mc-button-title': {
           boxShadow: 'theme("boxShadow.btn-active")',
         },
+        // Tints sit over the stone texture. They come after the hover rule
+        // above so each keeps its own color when hovered.
+        '.mc-button-green .mc-button-title': {
+          backgroundColor: 'rgba(24, 110, 24, 0.75)',
+        },
+        '.mc-button-green:hover .mc-button-title': {
+          backgroundColor: 'rgba(36, 135, 36, 0.75)',
+        },
+        '.mc-button-red .mc-button-title': {
+          backgroundColor: 'rgba(140, 20, 20, 0.75)',
+        },
+        '.mc-button-red:hover .mc-button-title': {
+          backgroundColor: 'rgba(185, 30, 30, 0.75)',
+        },
+        // Flat and dark, like the game, instead of faded
+        '.mc-button:disabled .mc-button-title': {
+          backgroundColor: '#2c2c2c',
+          boxShadow: 'none',
+          color: '#a0a0a0',
+        },
       };
       addUtilities(newUtilities, ['responsive', 'hover', 'active']);
     },

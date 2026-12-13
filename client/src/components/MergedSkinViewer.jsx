@@ -1,7 +1,10 @@
 import PropTypes from 'prop-types';
+import { useToast } from '../hooks/useToast';
 import SkinTexture2D from './SkinTexture2D';
 
 const MergedSkinViewer = ({ skinUrl }) => {
+  const showToast = useToast();
+
   const handleDownload = () => {
     const link = document.createElement('a');
     link.href = skinUrl;
@@ -9,6 +12,11 @@ const MergedSkinViewer = ({ skinUrl }) => {
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    showToast({
+      title: 'Skin Forged!',
+      description: 'Your download has started.',
+      skinUrl,
+    });
   };
 
   return (

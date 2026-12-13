@@ -3,6 +3,7 @@ import PropTypes from 'prop-types';
 import { LAYERS } from '../../constants/skinLayers';
 import { cn } from '../../lib/utils';
 import { Button } from '../ui/button';
+import { Tooltip } from '../ui/tooltip';
 
 const LAYER_BUTTONS = [
   { layer: LAYERS.INNER, label: 'Base Layer' },
@@ -39,52 +40,56 @@ const EditorToolbar = ({ editor, onSave }) => {
         ))}
       </div>
 
-      <Button
-        size="icon-lg"
-        title="Mirror painting left to right (M)"
-        aria-label="Mirror"
-        aria-pressed={options.mirror}
-        className={cn(options.mirror && 'ring-2 ring-yellow-300')}
-        onClick={() => editor.updateOptions({ mirror: !options.mirror })}
-      >
-        <FlipHorizontal2 className="h-4 w-4" />
-      </Button>
+      <Tooltip label="Mirror" detail="Paints both sides at once" shortcut="M">
+        <Button
+          size="icon-lg"
+          aria-label="Mirror"
+          aria-pressed={options.mirror}
+          className={cn(options.mirror && 'ring-2 ring-yellow-300')}
+          onClick={() => editor.updateOptions({ mirror: !options.mirror })}
+        >
+          <FlipHorizontal2 className="h-4 w-4" />
+        </Button>
+      </Tooltip>
 
       <div
         className="flex items-center gap-1"
         role="group"
         aria-label="History"
       >
-        <Button
-          size="icon-lg"
-          title="Undo (Ctrl+Z)"
-          aria-label="Undo"
-          disabled={!editor.canUndo}
-          onClick={editor.undo}
-        >
-          <Undo2 className="h-4 w-4" />
-        </Button>
-        <Button
-          size="icon-lg"
-          title="Redo (Ctrl+Shift+Z)"
-          aria-label="Redo"
-          disabled={!editor.canRedo}
-          onClick={editor.redo}
-        >
-          <Redo2 className="h-4 w-4" />
-        </Button>
-        <Button
-          size="icon-lg"
-          title="Remove all paint (can be undone)"
-          aria-label="Remove all paint"
-          disabled={!editor.hasPaint}
-          onClick={editor.resetPaint}
-        >
-          <RotateCcw className="h-4 w-4" />
-        </Button>
+        <Tooltip label="Undo" shortcut="Ctrl+Z">
+          <Button
+            size="icon-lg"
+            aria-label="Undo"
+            disabled={!editor.canUndo}
+            onClick={editor.undo}
+          >
+            <Undo2 className="h-4 w-4" />
+          </Button>
+        </Tooltip>
+        <Tooltip label="Redo" shortcut="Ctrl+Shift+Z">
+          <Button
+            size="icon-lg"
+            aria-label="Redo"
+            disabled={!editor.canRedo}
+            onClick={editor.redo}
+          >
+            <Redo2 className="h-4 w-4" />
+          </Button>
+        </Tooltip>
+        <Tooltip label="Remove all paint" detail="Can be undone">
+          <Button
+            size="icon-lg"
+            aria-label="Remove all paint"
+            disabled={!editor.hasPaint}
+            onClick={editor.resetPaint}
+          >
+            <RotateCcw className="h-4 w-4" />
+          </Button>
+        </Tooltip>
       </div>
 
-      <Button size="sm" className="w-auto" onClick={onSave}>
+      <Button variant="success" size="sm" className="w-auto" onClick={onSave}>
         Save Changes
       </Button>
     </div>

@@ -9,12 +9,14 @@ const buttonVariants = cva(
     'mc-button inline-flex items-center justify-center whitespace-nowrap text-lg font-minecraft transition-colors',
     'border-2 border-black overflow-hidden cursor-pointer',
     'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2',
-    'disabled:opacity-50 disabled:pointer-events-none'
+    'disabled:pointer-events-none'
   ),
   {
     variants: {
       variant: {
         default: 'bg-btn border-2 border-black',
+        success: 'bg-btn mc-button-green',
+        danger: 'bg-btn mc-button-red',
         ghost: 'hover:bg-accent hover:text-accent-foreground',
       },
       size: {
