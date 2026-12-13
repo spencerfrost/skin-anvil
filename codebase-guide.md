@@ -286,7 +286,11 @@ network calls or server files exist.
 
 2. Production static client path risk
 - Route file uses `../client/build` relative to `server/src/routes`.
-- Validate that deployment build copies frontend artifacts to expected location.
+- In the live deployment nginx serves the client from `/var/www/skin-anvil/client`
+  and only proxies `/api`, so this route isn't used there.
+- `deploy.sh` stages each version in `/var/www/skin-anvil/.next` and keeps the last
+  one in `.previous` for `./deploy.sh rollback`. They must stay on the same disk as
+  the live folders, since going live is a rename.
 
 3. Hidden native page scrollbar
 - `styles/index.css` hides the root scrollbar (`scrollbar-width: none` +

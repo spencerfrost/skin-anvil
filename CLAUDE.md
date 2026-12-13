@@ -39,7 +39,7 @@ Server dev vs. prod:
 - `npm run build --prefix server` bundles via rollup to `server/dist/server.mjs`; `npm start` runs that bundle.
 - Dev default port is `3004`, prod default is `3220` (see `server/src/config/config.js`); `PORT` env var overrides both. (Dev avoids 3002 — a local Docker container claims it — and 3003, reserved by the staging pm2 config.)
 
-Deployment is via `./deploy.sh` (local/self-hosted: git pull, install, lint, test, build, rsync to `/var/www/skin-anvil/*`, pm2 restart, nginx restart) — not something to run casually; it mutates a live server.
+Deployment is via `./deploy.sh` (self-hosted on this machine) — not something to run casually; it mutates a live server. It refuses uncommitted changes, pulls `master`, builds and tests a temporary copy of the commit, tries the new server on a spare port, then swaps it into `/var/www/skin-anvil` and restarts pm2. If the new version isn't healthy, the previous one is restored. `./deploy.sh rollback` swaps back to the previous deploy.
 
 ## Architecture
 
