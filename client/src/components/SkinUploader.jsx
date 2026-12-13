@@ -4,7 +4,7 @@ import { useState } from 'react';
 
 import PartSelector from './PartSelector';
 
-import Search from '../assets/search.svg?react';
+import searchIcon from '../assets/search.svg';
 import { useToast } from '../hooks/useToast';
 import { loadImage } from '../lib/loadImage';
 import { getSkinScale, pixelsToUrl, readSkinPixels } from '../lib/skinPixels';
@@ -131,7 +131,7 @@ const SkinUploader = ({
               aria-label="Search skin"
               className="ml-2"
             >
-              <Search className="h-4 w-4" />
+              <img src={searchIcon} alt="" className="h-4 w-4" />
             </Button>
           </div>
           {/* Error message from fetchskin */}

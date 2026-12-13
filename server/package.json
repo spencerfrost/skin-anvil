@@ -7,7 +7,8 @@
   "scripts": {
     "start": "node dist/server.mjs",
     "dev": "nodemon src/server.js",
-    "build": "rollup -c"
+    "build": "rollup -c",
+    "lint": "eslint ."
   },
   "keywords": [
     "minecraft",
@@ -19,18 +20,19 @@
   "license": "MIT",
   "dependencies": {
     "cors": "^2.8.5",
-    "express": "^4.17.1",
-    "skin-anvil": "file:..",
-    "node-fetch": "^3.3.2"
+    "express": "^4.17.1"
   },
   "devDependencies": {
     "@babel/cli": "^7.25.6",
     "@babel/core": "^7.25.2",
     "@babel/preset-env": "^7.25.4",
+    "@eslint/js": "^10.0.1",
     "@rollup/plugin-babel": "^6.0.4",
     "@rollup/plugin-node-resolve": "^15.2.3",
+    "eslint": "^10.17.0",
     "eslint-config-prettier": "^10.1.8",
-    "nodemon": "^2.0.7",
+    "globals": "^17.15.0",
+    "nodemon": "^3.1.14",
     "prettier": "^3.8.5",
     "rollup": "^4.21.3"
   }
